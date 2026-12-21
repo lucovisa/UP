@@ -1,0 +1,136 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(
+    UP
+    VERSION 0.1.0
+    DESCRIPTION "Кроссплатформенный прокси клиент UP на базе Qt 6"
+    LANGUAGES CXX
+)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+option(UP_BUILD_TESTS "Сборка модульных тестов" ON)
+option(UP_ENABLE_STRICT_PRIVACY "Отключение любой телеметрии" ON)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(CompilerWarnings)
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS
+    Core
+    Gui
+    Qml
+    Quick
+    QuickControls2
+    Network
+    Concurrent
+)
+
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+
+set(UP_CORE_SOURCES
+    src/app/ModeTypes.hpp
+    src/core/ConfigValidator.hpp
+    src/core/ConfigValidator.cpp
+    src/core/Sha256Verifier.hpp
+    src/core/Sha256Verifier.cpp
+    src/core/CoreManager.hpp
+    src/core/CoreManager.cpp
+    src/subscriptions/HappSchemaV3.hpp
+    src/subscriptions/HappSchemaV3.cpp
+    src/subscriptions/SubscriptionParser.hpp
+    src/subscriptions/SubscriptionParser.cpp
+    src/subscriptions/GeoUpdater.hpp
+    src/subscriptions/GeoUpdater.cpp
+    src/network/PingService.hpp
+    src/network/PingService.cpp
+    src/network/KillSwitchController.hpp
+    src/network/KillSwitchController.cpp
+    src/security/SecretStore.hpp
+)
+
+if(ANDROID)
+    find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
+    list(APPEND UP_CORE_SOURCES src/security/SecretStoreAndroid.cpp)
+elseif(UNIX AND NOT APPLE)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LIBSECRET REQUIRED libsecret-1)
+    list(APPEND UP_CORE_SOURCES src/security/SecretStoreLinux.cpp)
+else()
+    message(FATAL_ERROR "Поддерживаются только Linux и Android")
+endif()
+
+add_library(up_core STATIC ${UP_CORE_SOURCES})
+target_include_directories(up_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(up_core PUBLIC
+    Qt6::Core
+    Qt6::Network
+    Qt6::Concurrent
+    OpenSSL::Crypto
+)
+
+if(UP_ENABLE_STRICT_PRIVACY)
+    target_compile_definitions(up_core PUBLIC UP_ZERO_TELEMETRY=1)
+endif()
+
+if(UNIX AND NOT ANDROID AND NOT APPLE)
+    target_include_directories(up_core PRIVATE ${LIBSECRET_INCLUDE_DIRS})
+    target_link_libraries(up_core PRIVATE ${LIBSECRET_LIBRARIES})
+    target_compile_definitions(up_core PUBLIC UP_PLATFORM_LINUX=1)
+endif()
+
+if(ANDROID)
+    target_compile_definitions(up_core PUBLIC UP_PLATFORM_ANDROID=1)
+endif()
+
+set(UP_UI_SOURCES
+    src/app/ApplicationController.hpp
+    src/app/ApplicationController.cpp
+    src/ui/ServerListModel.hpp
+    src/ui/ServerListModel.cpp
+)
+
+qt_policy(SET QTP0001 NEW)
+qt_policy(SET QTP0004 NEW)
+
+if(ANDROID)
+    qt_add_library(up_client SHARED src/main.cpp ${UP_UI_SOURCES})
+    target_link_libraries(up_client PRIVATE log android)
+    include(AndroidDeploy)
+else()
+    qt_add_executable(up_client src/main.cpp ${UP_UI_SOURCES})
+    include(LinuxPackaging)
+endif()
+
+qt_add_qml_module(up_client
+    URI UP
+    VERSION 1.0
+    QML_FILES
+        src/ui/qml/Main.qml
+        src/ui/qml/NavRail.qml
+        src/ui/qml/ModeSelector.qml
+        src/ui/qml/ServerCard.qml
+        src/ui/qml/ServersPage.qml
+        src/ui/qml/RoutingPage.qml
+        src/ui/qml/LogsPage.qml
+        src/ui/qml/SettingsPage.qml
+    NO_RESOURCE_TARGET_PATH
+)
+
+target_link_libraries(up_client PRIVATE
+    up_core
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Qml
+    Qt6::Quick
+    Qt6::QuickControls2
+    Qt6::Network
+)
+
+if(UP_BUILD_TESTS AND NOT ANDROID)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
