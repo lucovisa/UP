@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=UP
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/up_client
+Categories=Network;
+Terminal=false

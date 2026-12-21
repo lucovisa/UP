@@ -25,6 +25,7 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS
     Qml
     Quick
     QuickControls2
+    QuickDialogs2
     Network
     Concurrent
 )
@@ -39,8 +40,8 @@ set(UP_CORE_SOURCES
     src/core/Sha256Verifier.cpp
     src/core/CoreManager.hpp
     src/core/CoreManager.cpp
-    src/subscriptions/HappSchemaV3.hpp
-    src/subscriptions/HappSchemaV3.cpp
+    src/subscriptions/SchemaV3Document.hpp
+    src/subscriptions/SchemaV3Document.cpp
     src/subscriptions/SubscriptionParser.hpp
     src/subscriptions/SubscriptionParser.cpp
     src/subscriptions/GeoUpdater.hpp
@@ -60,7 +61,7 @@ elseif(UNIX AND NOT APPLE)
     pkg_check_modules(LIBSECRET REQUIRED libsecret-1)
     list(APPEND UP_CORE_SOURCES src/security/SecretStoreLinux.cpp)
 else()
-    message(FATAL_ERROR "Поддерживаются только Linux и Android")
+    message(FATAL_ERROR "Поддерживаются только платформы Linux и Android")
 endif()
 
 add_library(up_core STATIC ${UP_CORE_SOURCES})
@@ -127,6 +128,7 @@ target_link_libraries(up_client PRIVATE
     Qt6::Qml
     Qt6::Quick
     Qt6::QuickControls2
+    Qt6::QuickDialogs2
     Qt6::Network
 )
 
