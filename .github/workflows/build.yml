@@ -30,14 +30,28 @@ jobs:
             libsecret-1-dev \
             libgl1-mesa-dev \
             libxkbcommon-dev \
-            qt6-base-dev \
-            qt6-declarative-dev \
-            qml6-module-qtquick \
-            qml6-module-qtquick-controls \
-            qml6-module-qtquick-layouts \
+            libxkbcommon-x11-dev \
+            libxcb-cursor0 \
+            libxcb-icccm4 \
+            libxcb-image0 \
+            libxcb-keysyms1 \
+            libxcb-render-util0 \
+            libxcb-shape0 \
+            libxcb-xinerama0 \
+            libfontconfig1-dev \
+            libfreetype6-dev \
             xvfb \
             fuse \
             curl
+
+      - name: Install Qt 6.8
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.2'
+          host: linux
+          target: desktop
+          modules: qtdeclarative qtquickcontrols2
+          cache: true
 
       - name: Configure
         run: |
@@ -87,7 +101,8 @@ jobs:
       - name: Build clickable AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
-          QMAKE: /usr/lib/qt6/bin/qmake
+          QMAKE: ${{ env.Qt6_DIR }}/bin/qmake
+          QML_SOURCES_PATHS: ${{ github.workspace }}/src
         run: |
           ./linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
