@@ -16,7 +16,7 @@ const SecretSchema* upSecretSchema() {
         SECRET_SCHEMA_NONE,
         {
             {"key", SECRET_SCHEMA_ATTRIBUTE_STRING},
-            {nullptr, SECRET_SCHEMA_ATTRIBUTE_NONE}
+            {nullptr, static_cast<SecretSchemaAttributeType>(0)}
         }
     };
 #pragma GCC diagnostic pop
