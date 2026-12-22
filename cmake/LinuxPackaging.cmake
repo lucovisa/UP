@@ -1,13 +1,15 @@
 include(GNUInstallDirs)
 
-# Настройка RPATH для запуска бинарника UP рядом с папкой lib
+if(NOT TARGET UP)
+    message(FATAL_ERROR "Цель UP должна быть объявлена до подключения LinuxPackaging.cmake")
+endif()
+
 set_target_properties(UP PROPERTIES
     OUTPUT_NAME "UP"
     INSTALL_RPATH "$ORIGIN/../lib"
     BUILD_WITH_INSTALL_RPATH TRUE
 )
 
-# Установка исполняемого файла и desktop ярлыка
 install(TARGETS UP
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )

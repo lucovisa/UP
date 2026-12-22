@@ -101,15 +101,13 @@ qt_policy(SET QTP0001 NEW)
 qt_policy(SET QTP0004 NEW)
 
 if(ANDROID)
-    qt_add_library(up_client SHARED src/main.cpp ${UP_UI_SOURCES})
-    target_link_libraries(up_client PRIVATE log android)
-    include(AndroidDeploy)
+    qt_add_library(UP SHARED src/main.cpp ${UP_UI_SOURCES})
+    target_link_libraries(UP PRIVATE log android)
 else()
-    qt_add_executable(up_client src/main.cpp ${UP_UI_SOURCES})
-    include(LinuxPackaging)
+    qt_add_executable(UP src/main.cpp ${UP_UI_SOURCES})
 endif()
 
-qt_add_qml_module(up_client
+qt_add_qml_module(UP
     URI UP
     VERSION 1.0
     QML_FILES
@@ -124,7 +122,7 @@ qt_add_qml_module(up_client
     NO_RESOURCE_TARGET_PATH
 )
 
-target_link_libraries(up_client PRIVATE
+target_link_libraries(UP PRIVATE
     up_core
     Qt6::Core
     Qt6::Gui
@@ -135,6 +133,12 @@ target_link_libraries(up_client PRIVATE
     Qt6::Network
 )
 
+if(ANDROID)
+    include(AndroidDeploy)
+else()
+    include(LinuxPackaging)
+endif()
+
 if(UP_BUILD_TESTS AND NOT ANDROID)
     find_package(Qt6 6.8 QUIET COMPONENTS Test)
     if(TARGET Qt6::Test)
@@ -144,3 +148,4 @@ if(UP_BUILD_TESTS AND NOT ANDROID)
         message(STATUS "Модуль Qt6Test не найден сборка тестов пропущена")
     endif()
 endif()
+
