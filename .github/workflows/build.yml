@@ -1,4 +1,4 @@
-name: UP Linux AppImage
+name: UP Linux Binary
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  linux-appimage:
+  linux-binary:
     runs-on: ubuntu-24.04
 
     steps:
@@ -40,24 +40,23 @@ jobs:
             libxcb-xinerama0 \
             libfontconfig1-dev \
             libfreetype6-dev \
-            xvfb \
-            fuse \
-            curl
+            xvfb
 
       - name: Install Qt 6.8
+        id: qt
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.2'
           host: linux
           target: desktop
-          modules: qtdeclarative qtquickcontrols2
           cache: true
 
       - name: Configure
         run: |
+          QT_ROOT="${Qt6_DIR:-${RUNNER_WORKSPACE}/Qt/6.8.2/gcc_64}"
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT}" \
             -DUP_BUILD_TESTS=ON \
             -DUP_ENABLE_STRICT_PRIVACY=ON
 
@@ -65,53 +64,19 @@ jobs:
         run: cmake --build build --parallel
 
       - name: Run tests
-        run: xvfb-run -a ctest --test-dir build --output-on-failure
-
-      - name: Prepare AppDir
         run: |
-          rm -rf AppDir
-          DESTDIR="${PWD}/AppDir" cmake --install build
-          mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
-          cat > AppDir/usr/share/icons/hicolor/256x256/apps/up.svg <<'EOF'
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-            <rect width="256" height="256" rx="48" fill="#0e1116"/>
-            <path d="M68 64v84c0 34 24 56 60 56s60-22 60-56V64h-34v82c0 16-10 26-26 26s-26-10-26-26V64H68z" fill="#38bdf8"/>
-          </svg>
-          EOF
-          cp AppDir/usr/share/icons/hicolor/256x256/apps/up.svg AppDir/up.svg
-          cat > AppDir/io.github.upproxy.desktop <<'EOF'
-          [Desktop Entry]
-          Type=Application
-          Name=UP
-          Exec=up_client
-          Icon=up
-          Categories=Network;
-          Terminal=false
-          EOF
-          cp AppDir/io.github.upproxy.desktop AppDir/usr/share/applications/io.github.upproxy.desktop
+          QT_ROOT="${Qt6_DIR:-${RUNNER_WORKSPACE}/Qt/6.8.2/gcc_64}"
+          export LD_LIBRARY_PATH="${QT_ROOT}/lib:${LD_LIBRARY_PATH:-}"
+          xvfb-run -a ctest --test-dir build --output-on-failure
 
-      - name: Download linuxdeploy and Qt plugin
+      - name: Stage executable
         run: |
-          curl -fSL -o linuxdeploy-x86_64.AppImage \
-            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-          curl -fSL -o linuxdeploy-plugin-qt-x86_64.AppImage \
-            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
-          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
+          mkdir -p dist
+          cp build/up_client dist/up_client
+          chmod +x dist/up_client
 
-      - name: Build clickable AppImage
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: 1
-          QMAKE: ${{ env.Qt6_DIR }}/bin/qmake
-          QML_SOURCES_PATHS: ${{ github.workspace }}/src
-        run: |
-          ./linuxdeploy-x86_64.AppImage \
-            --appdir AppDir \
-            --plugin qt \
-            --output appimage
-          chmod +x UP-*.AppImage
-
-      - name: Upload AppImage artifact
+      - name: Upload binary artifact
         uses: actions/upload-artifact@v4
         with:
-          name: UP-linux-x86_64-AppImage
-          path: UP-*.AppImage
+          name: UP-linux-x86_64-bin
+          path: dist/up_client
