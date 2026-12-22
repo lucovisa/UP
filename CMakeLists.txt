@@ -60,6 +60,9 @@ elseif(UNIX AND NOT APPLE)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(LIBSECRET REQUIRED libsecret-1)
     list(APPEND UP_CORE_SOURCES src/security/SecretStoreLinux.cpp)
+    set_source_files_properties(src/security/SecretStoreLinux.cpp
+        PROPERTIES COMPILE_DEFINITIONS QT_NO_KEYWORDS
+    )
 else()
     message(FATAL_ERROR "Поддерживаются только платформы Linux и Android")
 endif()
@@ -133,7 +136,6 @@ target_link_libraries(up_client PRIVATE
 )
 
 if(UP_BUILD_TESTS AND NOT ANDROID)
-    # Подключаем тесты только если в сборке Qt присутствует модуль Test
     find_package(Qt6 6.8 QUIET COMPONENTS Test)
     if(TARGET Qt6::Test)
         enable_testing()

@@ -1,24 +1,26 @@
+#include <libsecret/secret.h>
+
 #include "security/SecretStore.hpp"
 
-#include <libsecret/secret.h>
+#include <memory>
 
 namespace up::security {
 
 namespace {
 
-// Схема связки ключей без привязки к форматам подписок
 const SecretSchema* upSecretSchema() {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
     static const SecretSchema schema = {
         "io.github.upproxy.Secrets",
         SECRET_SCHEMA_NONE,
         {
             {"key", SECRET_SCHEMA_ATTRIBUTE_STRING},
-            {nullptr, SECRET_SCHEMA_ATTRIBUTE_INVALID}
+            {nullptr, SECRET_SCHEMA_ATTRIBUTE_NONE}
         }
     };
+#pragma GCC diagnostic pop
     return &schema;
-}
-
 }
 
 class SecretStoreLinux final : public SecretStore {
@@ -111,9 +113,10 @@ public:
     }
 };
 
-// Создание экземпляра хранилища для Linux
+} // namespace
+
 std::unique_ptr<SecretStore> SecretStore::create() {
     return std::make_unique<SecretStoreLinux>();
 }
 
-}
+} // namespace up::security
