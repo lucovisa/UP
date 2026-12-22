@@ -133,6 +133,12 @@ target_link_libraries(up_client PRIVATE
 )
 
 if(UP_BUILD_TESTS AND NOT ANDROID)
-    enable_testing()
-    add_subdirectory(tests)
+    # Подключаем тесты только если в сборке Qt присутствует модуль Test
+    find_package(Qt6 6.8 QUIET COMPONENTS Test)
+    if(TARGET Qt6::Test)
+        enable_testing()
+        add_subdirectory(tests)
+    else()
+        message(STATUS "Модуль Qt6Test не найден сборка тестов пропущена")
+    endif()
 endif()
