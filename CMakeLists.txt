@@ -12,6 +12,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
 
 option(UP_BUILD_TESTS "Сборка модульных тестов" ON)
 option(UP_ENABLE_STRICT_PRIVACY "Отключение любой телеметрии" ON)
@@ -110,6 +111,7 @@ endif()
 qt_add_qml_module(UP
     URI UP
     VERSION 1.0
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/UP_qml"
     QML_FILES
         src/ui/qml/Main.qml
         src/ui/qml/NavRail.qml
@@ -148,4 +150,3 @@ if(UP_BUILD_TESTS AND NOT ANDROID)
         message(STATUS "Модуль Qt6Test не найден сборка тестов пропущена")
     endif()
 endif()
-

@@ -1,4 +1,4 @@
-name: UP Linux Portable ZIP
+name: UP Linux AppImage
 
 on:
   push:
@@ -11,14 +11,14 @@ permissions:
   contents: read
 
 jobs:
-  linux-portable:
+  linux-appimage:
     runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install system deps
+      - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -41,7 +41,8 @@ jobs:
             libfontconfig1-dev \
             libfreetype6-dev \
             xvfb \
-            zip
+            fuse \
+            curl
 
       - name: Install Qt 6.8
         uses: jurplel/install-qt-action@v4
@@ -49,16 +50,15 @@ jobs:
           version: '6.8.2'
           host: linux
           target: desktop
+          modules: qtdeclarative qtquickcontrols2
           cache: true
 
       - name: Configure
         run: |
-          QT_ROOT="${Qt6_DIR:-${RUNNER_WORKSPACE}/Qt/6.8.2/gcc_64}"
+          rm -rf build
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="${QT_ROOT}" \
-            -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib' \
-            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+            -DCMAKE_INSTALL_PREFIX=/usr \
             -DUP_BUILD_TESTS=ON \
             -DUP_ENABLE_STRICT_PRIVACY=ON
 
@@ -66,82 +66,46 @@ jobs:
         run: cmake --build build --parallel
 
       - name: Run tests
+        run: xvfb-run -a ctest --test-dir build --output-on-failure
+
+      - name: Prepare AppDir
         run: |
-          QT_ROOT="${Qt6_DIR:-${RUNNER_WORKSPACE}/Qt/6.8.2/gcc_64}"
-          export LD_LIBRARY_PATH="${QT_ROOT}/lib:${LD_LIBRARY_PATH:-}"
-          xvfb-run -a ctest --test-dir build --output-on-failure
+          rm -rf AppDir
+          DESTDIR="${PWD}/AppDir" cmake --install build
+          cp -f build/bin/UP AppDir/usr/bin/UP
+          mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
+          cat > AppDir/usr/share/icons/hicolor/256x256/apps/up.svg <<'EOF'
+          <svg xmlns="http://w3.org" viewBox="0 0 256 256">
+            <rect width="256" height="256" rx="48" fill="#0e1116"/>
+            <path d="M68 64v84c0 34 24 56 60 56s60-22 60-56V64h-34v82c0 16-10 26-26 26s-26-10-26-26V64H68z" fill="#38bdf8"/>
+          </svg>
+          EOF
 
-      - name: Pack portable folder
+      - name: Download linuxdeploy and Qt plugin
         run: |
-          QT_ROOT="${Qt6_DIR:-${RUNNER_WORKSPACE}/Qt/6.8.2/gcc_64}"
-          rm -rf UP-portable UP-linux-x86_64.zip
-          mkdir -p UP-portable/bin UP-portable/lib UP-portable/plugins UP-portable/qml UP-portable/data
+          curl -fSL -o linuxdeploy-x86_64.AppImage \
+            https://github.com
+          curl -fSL -o linuxdeploy-plugin-qt-x86_64.AppImage \
+            https://github.com
+          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
 
-          BIN_SRC="build/UP"
-          if [ ! -f "$BIN_SRC" ] && [ -f "build/up_client" ]; then
-            BIN_SRC="build/up_client"
-          fi
-          cp "$BIN_SRC" UP-portable/bin/UP
-          chmod +x UP-portable/bin/UP
+      - name: Build clickable AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          QMAKE: ${{ env.Qt6_DIR }}/bin/qmake
+          QML_SOURCES_PATHS: ${{ github.workspace }}/src/ui/qml
+        run: |
+          ./linuxdeploy-x86_64.AppImage \
+            --appdir AppDir \
+            --executable AppDir/usr/bin/UP \
+            --desktop-file AppDir/usr/share/applications/io.github.upproxy.desktop \
+            --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/up.svg \
+            --plugin qt \
+            --output appimage
+          chmod +x UP-*.AppImage
 
-          for lib in Qt6Core Qt6Gui Qt6Qml Qt6QmlMeta Qt6QmlModels Qt6QmlWorkerScript \
-                     Qt6Quick Qt6QuickControls2 Qt6QuickTemplates2 Qt6QuickDialogs2 \
-                     Qt6QuickDialogs2QuickImpl Qt6QuickDialogs2Utils Qt6QuickLayouts \
-                     Qt6Network Qt6OpenGL Qt6DBus Qt6Svg Qt6WaylandClient \
-                     Qt6WaylandEglClientHwIntegration Qt6XcbQpa Qt6EglFSDeviceIntegration \
-                     icudata icui18n icuuc; do
-            cp -P "${QT_ROOT}/lib/lib${lib}.so"* UP-portable/lib/ 2>/dev/null || true
-          done
-
-          for plugin_dir in platforms xcbglintegrations wayland-shell-integration \
-                            wayland-graphics-integration-client tls imageformats; do
-            if [ -d "${QT_ROOT}/plugins/${plugin_dir}" ]; then
-              cp -r "${QT_ROOT}/plugins/${plugin_dir}" UP-portable/plugins/
-            fi
-          done
-
-          for qml_dir in QtQuick QtQml QtCore; do
-            if [ -d "${QT_ROOT}/qml/${qml_dir}" ]; then
-              cp -r "${QT_ROOT}/qml/${qml_dir}" "UP-portable/qml/${qml_dir}"
-            fi
-          done
-
-          cat > UP-portable/UP <<'EOF'
-          #!/usr/bin/env sh
-          set -e
-          HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-          export LD_LIBRARY_PATH="$HERE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          export QT_PLUGIN_PATH="$HERE/plugins"
-          export QML2_IMPORT_PATH="$HERE/qml"
-          exec "$HERE/bin/UP" "$@"
-          EOF
-          chmod +x UP-portable/UP
-
-          if [ -f assets/up.svg ]; then
-            cp assets/up.svg UP-portable/up.svg
-            ICON_NAME="up.svg"
-          elif [ -f assets/up.png ]; then
-            cp assets/up.png UP-portable/up.png
-            ICON_NAME="up.png"
-          else
-            ICON_NAME="utilities-terminal"
-          fi
-
-          cat > UP-portable/UP.desktop <<EOF
-          [Desktop Entry]
-          Type=Application
-          Name=UP
-          Exec=sh -c 'cd "\$(dirname "\$1")" && exec ./UP' _ %k
-          Icon=${ICON_NAME}
-          Terminal=false
-          Categories=Network;
-          EOF
-          chmod +x UP-portable/UP.desktop
-
-          zip -r UP-linux-x86_64.zip UP-portable
-
-      - name: Upload ZIP
+      - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4
         with:
-          name: UP-linux-x86_64-portable
-          path: UP-linux-x86_64.zip
+          name: UP-linux-x86_64-AppImage
+          path: UP-*.AppImage
