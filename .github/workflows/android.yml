@@ -1,0 +1,79 @@
+name: UP Android
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0 ndk;26.1.10909125'
+
+      - name: Install Qt 6.8 Android
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: linux
+          target: android
+          arch: android_arm64_v8a
+          cache: false
+          extra: '--outputdir ${{ github.workspace }}/Qt'
+
+      - name: Install Qt 6.8 Desktop (host tools)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          cache: false
+          extra: '--outputdir ${{ github.workspace }}/Qt'
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build
+
+      - name: Configure & Build APK
+        run: |
+          QT_HOST="${{ github.workspace }}/Qt/6.8.3/gcc_64"
+          QT_ANDROID="${{ github.workspace }}/Qt/6.8.3/android_arm64_v8a"
+          NDK_PATH="${ANDROID_HOME}/ndk/26.1.10909125"
+
+          "${QT_ANDROID}/bin/qt-cmake" -S . -B build-android -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQT_HOST_PATH="${QT_HOST}" \
+            -DANDROID_SDK_ROOT="${ANDROID_HOME}" \
+            -DANDROID_NDK_ROOT="${NDK_PATH}" \
+            -DQT_ANDROID_ABIS="arm64-v8a" \
+            -DUP_BUILD_TESTS=OFF \
+            -DUP_ENABLE_STRICT_PRIVACY=ON
+
+          cmake --build build-android --target apk --parallel
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: UP-android-arm64-v8a-apk
+          path: build-android/android-build/build/outputs/apk/**/*.apk
+          

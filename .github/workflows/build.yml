@@ -1,4 +1,4 @@
-name: UP Linux AppImage
+name: UP Linux
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  linux-appimage:
+  linux-portable:
     runs-on: ubuntu-24.04
 
     steps:
@@ -26,6 +26,8 @@ jobs:
             cmake \
             ninja-build \
             pkg-config \
+            python3 \
+            file \
             libssl-dev \
             libsecret-1-dev \
             libgl1-mesa-dev \
@@ -38,27 +40,38 @@ jobs:
             libxcb-render-util0 \
             libxcb-shape0 \
             libxcb-xinerama0 \
+            libxcb-randr0 \
+            libxcb-render0 \
+            libxcb-shm0 \
+            libxcb-xfixes0 \
+            libxcb-sync1 \
+            libxcb-xkb1 \
             libfontconfig1-dev \
             libfreetype6-dev \
             xvfb \
-            fuse \
-            curl
+            unzip \
+            zip
 
       - name: Install Qt 6.8
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.2'
+          version: '6.8.3'
           host: linux
           target: desktop
-          modules: qtdeclarative qtquickcontrols2
-          cache: true
+          arch: linux_gcc_64
+          cache: false
+          extra: '--outputdir ${{ github.workspace }}/Qt'
 
       - name: Configure
         run: |
+          QT_ROOT="${{ github.workspace }}/Qt/6.8.3/gcc_64"
           rm -rf build
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT}" \
             -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib' \
+            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
             -DUP_BUILD_TESTS=ON \
             -DUP_ENABLE_STRICT_PRIVACY=ON
 
@@ -66,46 +79,368 @@ jobs:
         run: cmake --build build --parallel
 
       - name: Run tests
-        run: xvfb-run -a ctest --test-dir build --output-on-failure
-
-      - name: Prepare AppDir
         run: |
-          rm -rf AppDir
-          DESTDIR="${PWD}/AppDir" cmake --install build
-          cp -f build/bin/UP AppDir/usr/bin/UP
-          mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
-          cat > AppDir/usr/share/icons/hicolor/256x256/apps/up.svg <<'EOF'
-          <svg xmlns="http://w3.org" viewBox="0 0 256 256">
-            <rect width="256" height="256" rx="48" fill="#0e1116"/>
-            <path d="M68 64v84c0 34 24 56 60 56s60-22 60-56V64h-34v82c0 16-10 26-26 26s-26-10-26-26V64H68z" fill="#38bdf8"/>
-          </svg>
-          EOF
+          QT_ROOT="${{ github.workspace }}/Qt/6.8.3/gcc_64"
+          export LD_LIBRARY_PATH="${QT_ROOT}/lib:${LD_LIBRARY_PATH:-}"
+          xvfb-run -a ctest --test-dir build --output-on-failure
 
-      - name: Download linuxdeploy and Qt plugin
+      - name: Pack portable ZIP
+        shell: bash
         run: |
-          curl -fSL -o linuxdeploy-x86_64.AppImage \
-            https://github.com
-          curl -fSL -o linuxdeploy-plugin-qt-x86_64.AppImage \
-            https://github.com
-          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
+          set -euo pipefail
 
-      - name: Build clickable AppImage
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: 1
-          QMAKE: ${{ env.Qt6_DIR }}/bin/qmake
-          QML_SOURCES_PATHS: ${{ github.workspace }}/src/ui/qml
+          QT_ROOT="${{ github.workspace }}/Qt/6.8.3/gcc_64"
+
+          rm -rf UP-portable UP-linux-x86_64.zip qml-imports.json
+
+          mkdir -p \
+            UP-portable/bin \
+            UP-portable/lib \
+            UP-portable/plugins \
+            UP-portable/qml \
+            UP-portable/data
+
+          if [ -f build/bin/UP ]; then
+            cp build/bin/UP UP-portable/bin/UP
+          elif [ -f build/UP ]; then
+            cp build/UP UP-portable/bin/UP
+          else
+            echo "UP executable not found"
+            find build -type f -executable
+            exit 1
+          fi
+
+          chmod +x UP-portable/bin/UP
+
+          for plugin_dir in \
+            platforms \
+            xcbglintegrations \
+            wayland-shell-integration \
+            wayland-graphics-integration-client \
+            tls \
+            imageformats; do
+            if [ -d "${QT_ROOT}/plugins/${plugin_dir}" ]; then
+              cp -rL "${QT_ROOT}/plugins/${plugin_dir}" UP-portable/plugins/
+            fi
+          done
+
+          QML_SCANNER="${QT_ROOT}/libexec/qmlimportscanner"
+
+          if [ ! -x "${QML_SCANNER}" ]; then
+            echo "qmlimportscanner not found"
+            exit 1
+          fi
+
+          if [ ! -d src/ui/qml ]; then
+            echo "QML directory src/ui/qml not found"
+            exit 1
+          fi
+
+          "${QML_SCANNER}" \
+            -rootPath src/ui/qml \
+            -importPath "${QT_ROOT}/qml" \
+            > qml-imports.json
+
+          python3 - "${QT_ROOT}/qml" "UP-portable/qml" <<'PY'
+import json
+import os
+import shutil
+import sys
+
+qml_root = os.path.realpath(sys.argv[1])
+dst_root = os.path.realpath(sys.argv[2])
+
+with open("qml-imports.json", "r", encoding="utf-8") as f:
+    data = json.load(f)
+
+for entry in data:
+    path = entry.get("path")
+    if not path or not os.path.isdir(path):
+        continue
+
+    real_path = os.path.realpath(path)
+    try:
+        rel = os.path.relpath(real_path, qml_root)
+    except ValueError:
+        continue
+
+    if rel == ".." or rel.startswith(".." + os.sep):
+        continue
+
+    target = os.path.join(dst_root, rel)
+    if not os.path.exists(target):
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copytree(real_path, target, symlinks=False)
+PY
+
+          rm -f qml-imports.json
+
+          for fallback_qml in \
+            QtQuick/Controls/Basic \
+            QtQml/Models \
+            QtQml/WorkerScript; do
+            if [ -d "${QT_ROOT}/qml/${fallback_qml}" ] && \
+               [ ! -d "UP-portable/qml/${fallback_qml}" ]; then
+              mkdir -p "UP-portable/qml/$(dirname "${fallback_qml}")"
+              cp -rL \
+                "${QT_ROOT}/qml/${fallback_qml}" \
+                "UP-portable/qml/${fallback_qml}"
+            fi
+          done
+
+          if [ ! -d UP-portable/qml/QtQuick ]; then
+            echo "QtQuick QML modules missing"
+            exit 1
+          fi
+
+          mapfile -d '' extra_sos < <(
+            find UP-portable/plugins UP-portable/qml -type f -name '*.so*' -print0
+          )
+
+          python3 - "${QT_ROOT}/lib" "UP-portable/lib" "UP-portable/bin/UP" "${extra_sos[@]}" <<'PY'
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+qt_root = os.path.realpath(sys.argv[1])
+dst_root = os.path.realpath(sys.argv[2])
+roots = sys.argv[3:]
+
+skip_prefixes = (
+    "libc.so",
+    "libm.so",
+    "libdl.so",
+    "libpthread.so",
+    "librt.so",
+    "libutil.so",
+    "libnsl.so",
+    "libresolv.so",
+    "ld-linux",
+    "linux-vdso",
+)
+
+def allowed(path: str, soname: str) -> bool:
+    if soname.startswith(skip_prefixes):
+        return False
+    if path.startswith(qt_root + os.sep):
+        return True
+    return bool(re.match(
+        r"^lib(ssl|crypto|secret-1|gio-2\.0|gobject-2\.0|glib-2\.0)\.so",
+        soname,
+    ))
+
+queue = [os.path.realpath(p) for p in roots if os.path.isfile(p)]
+seen = set()
+copied = {}
+
+env = os.environ.copy()
+env["LD_LIBRARY_PATH"] = qt_root + ":" + dst_root
+
+while queue:
+    target = queue.pop(0)
+    if target in seen:
+        continue
+    seen.add(target)
+
+    proc = subprocess.run(
+        ["ldd", target],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    if proc.returncode != 0:
+        if "not a dynamic executable" in (proc.stdout + proc.stderr):
+            continue
+        print("ldd failed:", target, proc.stderr, file=sys.stderr)
+        sys.exit(1)
+
+    for line in proc.stdout.splitlines():
+        if "not found" in line:
+            print("Missing dependency:", target, line, file=sys.stderr)
+            sys.exit(1)
+
+        match = re.search(r"(\S+)\s+=>\s+(/\S+)", line)
+        if not match:
+            continue
+
+        soname, dep_path = match.groups()
+        real_dep = os.path.realpath(dep_path)
+        if not os.path.isfile(real_dep) or not allowed(real_dep, soname):
+            continue
+
+        prev = copied.get(soname)
+        if prev is None:
+            copied[soname] = real_dep
+            shutil.copy2(real_dep, os.path.join(dst_root, soname))
+        elif prev != real_dep:
+            print(f"WARN SONAME path differs for {soname}: {prev} vs {real_dep}", file=sys.stderr)
+
+        if real_dep not in seen:
+            queue.append(real_dep)
+
+print("Bundled runtime libraries:", len(copied))
+PY
+
+          if ! ls UP-portable/lib/libQt6Core.so* >/dev/null 2>&1; then
+            echo "Qt6Core missing"
+            exit 1
+          fi
+
+          cat > UP-portable/UP <<'EOF'
+#!/usr/bin/env sh
+set -eu
+
+HERE="$(CDPATH= cd -- "$(dirname -- "$(readlink -f "$0")")" && pwd)"
+
+export LD_LIBRARY_PATH="$HERE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export QT_PLUGIN_PATH="$HERE/plugins"
+export QML_IMPORT_PATH="$HERE/qml"
+export QML2_IMPORT_PATH="$HERE/qml"
+
+exec "$HERE/bin/UP" "$@"
+EOF
+
+          chmod +x UP-portable/UP
+
+          cat > UP-portable/UP.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=UP
+Exec=sh -c 'cd "$(dirname "$1")" && exec ./UP' _ %k
+Terminal=false
+Categories=Network;
+EOF
+
+          chmod +x UP-portable/UP.desktop
+
+          broken_links="$(find UP-portable -xtype l)"
+          if [ -n "$broken_links" ]; then
+            echo "$broken_links"
+            exit 1
+          fi
+
+          zip -r UP-linux-x86_64.zip UP-portable
+
+      - name: Verify portable package
+        shell: bash
         run: |
-          ./linuxdeploy-x86_64.AppImage \
-            --appdir AppDir \
-            --executable AppDir/usr/bin/UP \
-            --desktop-file AppDir/usr/share/applications/io.github.upproxy.desktop \
-            --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/up.svg \
-            --plugin qt \
-            --output appimage
-          chmod +x UP-*.AppImage
+          set -euo pipefail
 
-      - name: Upload AppImage artifact
+          test -f UP-portable/bin/UP
+          test -x UP-portable/bin/UP
+          test -f UP-portable/UP
+          test -x UP-portable/UP
+
+          unzip -t UP-linux-x86_64.zip
+
+          find UP-portable -maxdepth 4 -type f | sort
+
+      - name: Check shared libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          export LD_LIBRARY_PATH="${PWD}/UP-portable/lib"
+
+          check_ldd() {
+            local file="$1"
+            if ! file -b "$file" | grep -q "ELF"; then
+              return 0
+            fi
+
+            local out
+            out="$(ldd "$file" 2>&1)"
+
+            if echo "$out" | grep -q "not a dynamic executable"; then
+              return 0
+            fi
+
+            if echo "$out" | grep -q "not found"; then
+              echo "Missing libraries: $file"
+              echo "$out"
+              exit 1
+            fi
+          }
+
+          check_ldd UP-portable/bin/UP
+
+          while IFS= read -r -d '' file; do
+            check_ldd "$file"
+          done < <(
+            find UP-portable/lib UP-portable/plugins UP-portable/qml \
+              -type f -name '*.so*' -print0
+          )
+
+      - name: Smoke test unpacked ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          rm -rf verify_zip verify_home smoke.log
+
+          mkdir -p \
+            verify_zip \
+            verify_home/.config \
+            verify_home/.cache \
+            verify_home/.local/share \
+            verify_home/.local/state \
+            verify_home/runtime
+
+          unzip -q UP-linux-x86_64.zip -d verify_zip
+
+          ISO_HOME="${PWD}/verify_home"
+          APP="${PWD}/verify_zip/UP-portable/UP"
+
+          set +e
+
+          xvfb-run -a sh -c '
+            exec env -i \
+              PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+              DISPLAY="$DISPLAY" \
+              HOME="$1" \
+              XDG_CONFIG_HOME="$1/.config" \
+              XDG_CACHE_HOME="$1/.cache" \
+              XDG_DATA_HOME="$1/.local/share" \
+              XDG_STATE_HOME="$1/.local/state" \
+              XDG_RUNTIME_DIR="$1/runtime" \
+              timeout --signal=TERM --kill-after=3s 5s "$2"
+          ' _ "$ISO_HOME" "$APP" > smoke.log 2>&1
+
+          code=$?
+
+          set -e
+
+          if [ "$code" -ne 124 ] && [ "$code" -ne 143 ]; then
+            echo "Application exited unexpectedly: $code"
+            cat smoke.log || true
+            exit 1
+          fi
+
+          for leak_dir in \
+            "${ISO_HOME}/.config/UP" \
+            "${ISO_HOME}/.cache/UP" \
+            "${ISO_HOME}/.local/share/UP"; do
+            if [ -d "$leak_dir" ] && \
+               [ -n "$(find "$leak_dir" -type f -print -quit)" ]; then
+              echo "Privacy check failed: $leak_dir"
+              find "$leak_dir" -type f
+              exit 1
+            fi
+          done
+
+          test -d verify_zip/UP-portable/data
+          for portable_dir in cache config store tmp; do
+            if [ ! -d "verify_zip/UP-portable/data/${portable_dir}" ]; then
+              echo "ERROR: Missing portable subdirectory data/${portable_dir}"
+              cat smoke.log || true
+              exit 1
+            fi
+          done
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: UP-linux-x86_64-AppImage
-          path: UP-*.AppImage
+          name: UP-linux-x86_64-portable
+          path: UP-linux-x86_64.zip
