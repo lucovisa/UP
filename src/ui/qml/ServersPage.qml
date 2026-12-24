@@ -51,13 +51,14 @@ ColumnLayout {
     }
 
     ListView {
-        Layout.fill: true
+        Layout.fillWidth: true
+        Layout.fillHeight: true
         clip: true
         spacing: 8
         model: upApp.serversModel
 
         delegate: ServerCard {
-            width: ListView.view.width
+            width: ListView.view ? ListView.view.width : 0
             title: model.title
             transportHint: model.transportHint
             latencyMs: model.latencyMs
