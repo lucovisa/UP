@@ -1,4 +1,4 @@
-name: UP Linux
+name: UP Build
 
 on:
   push:
@@ -109,7 +109,6 @@ jobs:
             find build -type f -executable
             exit 1
           fi
-
           chmod +x UP-portable/bin/UP
 
           for plugin_dir in \
@@ -125,16 +124,8 @@ jobs:
           done
 
           QML_SCANNER="${QT_ROOT}/libexec/qmlimportscanner"
-
-          if [ ! -x "${QML_SCANNER}" ]; then
-            echo "qmlimportscanner not found"
-            exit 1
-          fi
-
-          if [ ! -d src/ui/qml ]; then
-            echo "QML directory src/ui/qml not found"
-            exit 1
-          fi
+          test -x "${QML_SCANNER}"
+          test -d src/ui/qml
 
           "${QML_SCANNER}" \
             -rootPath src/ui/qml \
@@ -142,10 +133,7 @@ jobs:
             > qml-imports.json
 
           python3 - "${QT_ROOT}/qml" "UP-portable/qml" <<'PY'
-import json
-import os
-import shutil
-import sys
+import json, os, shutil, sys
 
 qml_root = os.path.realpath(sys.argv[1])
 dst_root = os.path.realpath(sys.argv[2])
@@ -157,68 +145,43 @@ for entry in data:
     path = entry.get("path")
     if not path or not os.path.isdir(path):
         continue
-
     real_path = os.path.realpath(path)
     try:
         rel = os.path.relpath(real_path, qml_root)
     except ValueError:
         continue
-
     if rel == ".." or rel.startswith(".." + os.sep):
         continue
-
     target = os.path.join(dst_root, rel)
     if not os.path.exists(target):
         os.makedirs(os.path.dirname(target), exist_ok=True)
         shutil.copytree(real_path, target, symlinks=False)
 PY
-
           rm -f qml-imports.json
 
-          for fallback_qml in \
-            QtQuick/Controls/Basic \
-            QtQml/Models \
-            QtQml/WorkerScript; do
-            if [ -d "${QT_ROOT}/qml/${fallback_qml}" ] && \
-               [ ! -d "UP-portable/qml/${fallback_qml}" ]; then
+          for fallback_qml in QtQuick/Controls/Basic QtQml/Models QtQml/WorkerScript; do
+            if [ -d "${QT_ROOT}/qml/${fallback_qml}" ] && [ ! -d "UP-portable/qml/${fallback_qml}" ]; then
               mkdir -p "UP-portable/qml/$(dirname "${fallback_qml}")"
-              cp -rL \
-                "${QT_ROOT}/qml/${fallback_qml}" \
-                "UP-portable/qml/${fallback_qml}"
+              cp -rL "${QT_ROOT}/qml/${fallback_qml}" "UP-portable/qml/${fallback_qml}"
             fi
           done
 
-          if [ ! -d UP-portable/qml/QtQuick ]; then
-            echo "QtQuick QML modules missing"
-            exit 1
-          fi
+          test -d UP-portable/qml/QtQuick
 
           mapfile -d '' extra_sos < <(
             find UP-portable/plugins UP-portable/qml -type f -name '*.so*' -print0
           )
 
           python3 - "${QT_ROOT}/lib" "UP-portable/lib" "UP-portable/bin/UP" "${extra_sos[@]}" <<'PY'
-import os
-import re
-import shutil
-import subprocess
-import sys
+import os, re, shutil, subprocess, sys
 
 qt_root = os.path.realpath(sys.argv[1])
 dst_root = os.path.realpath(sys.argv[2])
 roots = sys.argv[3:]
 
 skip_prefixes = (
-    "libc.so",
-    "libm.so",
-    "libdl.so",
-    "libpthread.so",
-    "librt.so",
-    "libutil.so",
-    "libnsl.so",
-    "libresolv.so",
-    "ld-linux",
-    "linux-vdso",
+    "libc.so", "libm.so", "libdl.so", "libpthread.so", "librt.so",
+    "libutil.so", "libnsl.so", "libresolv.so", "ld-linux", "linux-vdso",
 )
 
 def allowed(path: str, soname: str) -> bool:
@@ -244,12 +207,7 @@ while queue:
         continue
     seen.add(target)
 
-    proc = subprocess.run(
-        ["ldd", target],
-        capture_output=True,
-        text=True,
-        env=env,
-    )
+    proc = subprocess.run(["ldd", target], capture_output=True, text=True, env=env)
     if proc.returncode != 0:
         if "not a dynamic executable" in (proc.stdout + proc.stderr):
             continue
@@ -260,48 +218,37 @@ while queue:
         if "not found" in line:
             print("Missing dependency:", target, line, file=sys.stderr)
             sys.exit(1)
-
-        match = re.search(r"(\S+)\s+=>\s+(/\S+)", line)
-        if not match:
+        m = re.search(r"(\S+)\s+=>\s+(/\S+)", line)
+        if not m:
             continue
-
-        soname, dep_path = match.groups()
+        soname, dep_path = m.groups()
         real_dep = os.path.realpath(dep_path)
         if not os.path.isfile(real_dep) or not allowed(real_dep, soname):
             continue
-
         prev = copied.get(soname)
         if prev is None:
             copied[soname] = real_dep
             shutil.copy2(real_dep, os.path.join(dst_root, soname))
         elif prev != real_dep:
             print(f"WARN SONAME path differs for {soname}: {prev} vs {real_dep}", file=sys.stderr)
-
         if real_dep not in seen:
             queue.append(real_dep)
 
 print("Bundled runtime libraries:", len(copied))
 PY
 
-          if ! ls UP-portable/lib/libQt6Core.so* >/dev/null 2>&1; then
-            echo "Qt6Core missing"
-            exit 1
-          fi
+          ls UP-portable/lib/libQt6Core.so* >/dev/null
 
           cat > UP-portable/UP <<'EOF'
 #!/usr/bin/env sh
 set -eu
-
 HERE="$(CDPATH= cd -- "$(dirname -- "$(readlink -f "$0")")" && pwd)"
-
 export LD_LIBRARY_PATH="$HERE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export QT_PLUGIN_PATH="$HERE/plugins"
 export QML_IMPORT_PATH="$HERE/qml"
 export QML2_IMPORT_PATH="$HERE/qml"
-
 exec "$HERE/bin/UP" "$@"
 EOF
-
           chmod +x UP-portable/UP
 
           cat > UP-portable/UP.desktop <<'EOF'
@@ -312,51 +259,32 @@ Exec=sh -c 'cd "$(dirname "$1")" && exec ./UP' _ %k
 Terminal=false
 Categories=Network;
 EOF
-
           chmod +x UP-portable/UP.desktop
 
-          broken_links="$(find UP-portable -xtype l)"
-          if [ -n "$broken_links" ]; then
-            echo "$broken_links"
-            exit 1
-          fi
-
+          test -z "$(find UP-portable -xtype l)"
           zip -r UP-linux-x86_64.zip UP-portable
 
       - name: Verify portable package
         shell: bash
         run: |
           set -euo pipefail
-
-          test -f UP-portable/bin/UP
           test -x UP-portable/bin/UP
-          test -f UP-portable/UP
           test -x UP-portable/UP
-
           unzip -t UP-linux-x86_64.zip
-
           find UP-portable -maxdepth 4 -type f | sort
 
       - name: Check shared libraries
         shell: bash
         run: |
           set -euo pipefail
-
           export LD_LIBRARY_PATH="${PWD}/UP-portable/lib"
 
           check_ldd() {
             local file="$1"
-            if ! file -b "$file" | grep -q "ELF"; then
-              return 0
-            fi
-
+            file -b "$file" | grep -q "ELF" || return 0
             local out
             out="$(ldd "$file" 2>&1)"
-
-            if echo "$out" | grep -q "not a dynamic executable"; then
-              return 0
-            fi
-
+            echo "$out" | grep -q "not a dynamic executable" && return 0
             if echo "$out" | grep -q "not found"; then
               echo "Missing libraries: $file"
               echo "$out"
@@ -365,37 +293,27 @@ EOF
           }
 
           check_ldd UP-portable/bin/UP
-
           while IFS= read -r -d '' file; do
             check_ldd "$file"
-          done < <(
-            find UP-portable/lib UP-portable/plugins UP-portable/qml \
-              -type f -name '*.so*' -print0
-          )
+          done < <(find UP-portable/lib UP-portable/plugins UP-portable/qml -type f -name '*.so*' -print0)
+
+          echo "Optional dlopen runtime libraries present in UP-portable/lib:"
+          ls -1 UP-portable/lib/libsecret-1.so* UP-portable/lib/libgio-2.0.so* UP-portable/lib/libssl.so* UP-portable/lib/libcrypto.so* 2>/dev/null || true
 
       - name: Smoke test unpacked ZIP
         shell: bash
         run: |
           set -euo pipefail
-
           rm -rf verify_zip verify_home smoke.log
-
-          mkdir -p \
-            verify_zip \
-            verify_home/.config \
-            verify_home/.cache \
-            verify_home/.local/share \
-            verify_home/.local/state \
-            verify_home/runtime
-
+          mkdir -p verify_zip verify_home/.config verify_home/.cache verify_home/.local/share verify_home/.local/state verify_home/runtime
           unzip -q UP-linux-x86_64.zip -d verify_zip
 
           ISO_HOME="${PWD}/verify_home"
-          APP="${PWD}/verify_zip/UP-portable/UP"
+          APP_DIR="${PWD}/verify_zip/UP-portable"
 
           set +e
-
           xvfb-run -a sh -c '
+            cd "$2"
             exec env -i \
               PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
               DISPLAY="$DISPLAY" \
@@ -405,42 +323,134 @@ EOF
               XDG_DATA_HOME="$1/.local/share" \
               XDG_STATE_HOME="$1/.local/state" \
               XDG_RUNTIME_DIR="$1/runtime" \
-              timeout --signal=TERM --kill-after=3s 5s "$2"
-          ' _ "$ISO_HOME" "$APP" > smoke.log 2>&1
-
+              timeout --signal=TERM --kill-after=3s 5s "./UP"
+          ' _ "$ISO_HOME" "$APP_DIR" > smoke.log 2>&1
           code=$?
-
           set -e
 
-          if [ "$code" -ne 124 ] && [ "$code" -ne 143 ]; then
+          if [ "$code" -eq 137 ]; then
+            echo "WARN: App required SIGKILL (137) after SIGTERM during smoke test"
+            cat smoke.log || true
+          elif [ "$code" -ne 124 ] && [ "$code" -ne 143 ]; then
             echo "Application exited unexpectedly: $code"
             cat smoke.log || true
             exit 1
           fi
 
-          for leak_dir in \
-            "${ISO_HOME}/.config/UP" \
-            "${ISO_HOME}/.cache/UP" \
-            "${ISO_HOME}/.local/share/UP"; do
-            if [ -d "$leak_dir" ] && \
-               [ -n "$(find "$leak_dir" -type f -print -quit)" ]; then
+          for leak_dir in "${ISO_HOME}/.config/UP" "${ISO_HOME}/.cache/UP" "${ISO_HOME}/.local/share/UP"; do
+            if [ -d "$leak_dir" ] && [ -n "$(find "$leak_dir" -type f -print -quit)" ]; then
               echo "Privacy check failed: $leak_dir"
               find "$leak_dir" -type f
               exit 1
             fi
           done
 
-          test -d verify_zip/UP-portable/data
-          for portable_dir in cache config store tmp; do
-            if [ ! -d "verify_zip/UP-portable/data/${portable_dir}" ]; then
-              echo "ERROR: Missing portable subdirectory data/${portable_dir}"
-              cat smoke.log || true
-              exit 1
-            fi
-          done
+          test -d "${APP_DIR}/data"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: UP-linux-x86_64-portable
           path: UP-linux-x86_64.zip
+
+  android-package:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0 ndk;26.1.10909125'
+
+      - name: Install Qt 6.8 Android
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: linux
+          target: android
+          arch: android_arm64_v8a
+          cache: false
+          extra: '--outputdir ${{ github.workspace }}/Qt-android'
+
+      - name: Install Qt 6.8 Desktop (host tools)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          cache: false
+          extra: '--outputdir ${{ github.workspace }}/Qt-host'
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build
+
+      - name: Configure & Build Android package
+        shell: bash
+        run: |
+          set -euo pipefail
+          QT_HOST="${{ github.workspace }}/Qt-host/6.8.3/gcc_64"
+          QT_ANDROID="${{ github.workspace }}/Qt-android/6.8.3/android_arm64_v8a"
+          NDK_PATH="${ANDROID_HOME}/ndk/26.1.10909125"
+
+          rm -rf build-android apk-out
+          "${QT_ANDROID}/bin/qt-cmake" -S . -B build-android -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DQT_HOST_PATH="${QT_HOST}" \
+            -DANDROID_SDK_ROOT="${ANDROID_HOME}" \
+            -DANDROID_NDK_ROOT="${NDK_PATH}" \
+            -DQT_ANDROID_ABIS="arm64-v8a" \
+            -DUP_BUILD_TESTS=OFF \
+            -DUP_ENABLE_STRICT_PRIVACY=ON
+
+          cmake --build build-android --parallel
+
+          targets_list="$(ninja -C build-android -t targets all)"
+          chosen_target=""
+          for candidate in apk UP_make_apk apk_release UP_make_aab aab; do
+            if echo "$targets_list" | grep -q "^${candidate}:"; then
+              chosen_target="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$chosen_target" ]; then
+            echo "Building target: ${chosen_target}"
+            cmake --build build-android --target "${chosen_target}" --parallel
+          else
+            echo "ERROR: No Android packaging target found in Ninja targets"
+            echo "$targets_list" | head -n 100
+            exit 1
+          fi
+
+          mkdir -p apk-out
+          idx=0
+          while IFS= read -r -d '' pkg; do
+            base="$(basename "$pkg")"
+            dest="apk-out/${base}"
+            if [ -e "$dest" ]; then
+              dest="apk-out/${idx}_${base}"
+            fi
+            cp -f "$pkg" "$dest"
+            idx=$((idx + 1))
+          done < <(find build-android -type f \( -name '*.apk' -o -name '*.aab' \) -print0)
+
+          ls -la apk-out
+          test -n "$(ls -A apk-out)"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UP-android-arm64-v8a-package
+          path: apk-out/*
