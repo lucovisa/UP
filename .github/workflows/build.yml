@@ -16,11 +16,17 @@ permissions:
 
 jobs:
   linux-portable:
+    name: Linux
     runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Setup Python 3.12 for aqtinstall
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - name: Install system dependencies
         run: |
@@ -30,7 +36,6 @@ jobs:
             cmake \
             ninja-build \
             pkg-config \
-            python3 \
             file \
             libssl-dev \
             libsecret-1-dev \
@@ -63,12 +68,27 @@ jobs:
           host: linux
           target: desktop
           arch: linux_gcc_64
+          dir: ${{ runner.temp }}/Qt
           cache: false
-          extra: '--outputdir ${{ github.workspace }}/Qt'
+          aqtversion: '==3.3.0'
+
+      - name: Locate Qt root
+        id: qt
+        shell: bash
+        run: |
+          set -euo pipefail
+          QT_ROOT="$(find "${{ runner.temp }}/Qt" "${{ github.workspace }}" /opt -maxdepth 4 -type d -path '*/6.8.3/gcc_64' 2>/dev/null | head -n 1 || true)"
+          if [ -z "$QT_ROOT" ]; then
+            echo "ERROR: Qt 6.8.3 gcc_64 not found"
+            ls -la "${{ runner.temp }}/Qt" "${{ github.workspace }}" || true
+            exit 1
+          fi
+          echo "QT_ROOT=$QT_ROOT"
+          echo "root=$QT_ROOT" >> "$GITHUB_OUTPUT"
 
       - name: Configure
         run: |
-          QT_ROOT="${{ github.workspace }}/Qt/6.8.3/gcc_64"
+          QT_ROOT="${{ steps.qt.outputs.root }}"
           rm -rf build
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
@@ -84,7 +104,7 @@ jobs:
 
       - name: Run tests
         run: |
-          QT_ROOT="${{ github.workspace }}/Qt/6.8.3/gcc_64"
+          QT_ROOT="${{ steps.qt.outputs.root }}"
           export LD_LIBRARY_PATH="${QT_ROOT}/lib:${LD_LIBRARY_PATH:-}"
           xvfb-run -a ctest --test-dir build --output-on-failure
 
@@ -93,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          QT_ROOT="${{ github.workspace }}/Qt/6.8.3/gcc_64"
+          QT_ROOT="${{ steps.qt.outputs.root }}"
 
           rm -rf UP-portable UP-linux-x86_64.zip qml-imports.json
 
@@ -366,11 +386,17 @@ jobs:
           path: UP-linux-x86_64.zip
 
   android-package:
+    name: Android
     runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Setup Python 3.12 for aqtinstall
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -390,8 +416,9 @@ jobs:
           host: linux
           target: android
           arch: android_arm64_v8a
+          dir: ${{ runner.temp }}/Qt-android
           cache: false
-          extra: '--outputdir ${{ github.workspace }}/Qt-android'
+          aqtversion: '==3.3.0'
 
       - name: Install Qt 6.8 Desktop (host tools)
         uses: jurplel/install-qt-action@v4
@@ -400,8 +427,9 @@ jobs:
           host: linux
           target: desktop
           arch: linux_gcc_64
+          dir: ${{ runner.temp }}/Qt-host
           cache: false
-          extra: '--outputdir ${{ github.workspace }}/Qt-host'
+          aqtversion: '==3.3.0'
 
       - name: Install build deps
         run: |
@@ -413,9 +441,14 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${ANDROID_HOME:-}"
-          QT_HOST="${{ github.workspace }}/Qt-host/6.8.3/gcc_64"
-          QT_ANDROID="${{ github.workspace }}/Qt-android/6.8.3/android_arm64_v8a"
+
+          QT_HOST="$(find "${{ runner.temp }}/Qt-host" "${{ github.workspace }}" /opt -maxdepth 4 -type d -path '*/6.8.3/gcc_64' 2>/dev/null | head -n 1 || true)"
+          QT_ANDROID="$(find "${{ runner.temp }}/Qt-android" "${{ github.workspace }}" /opt -maxdepth 4 -type d -path '*/6.8.3/android_arm64_v8a' 2>/dev/null | head -n 1 || true)"
           NDK_PATH="${ANDROID_HOME}/ndk/26.1.10909125"
+
+          test -n "$QT_HOST"
+          test -n "$QT_ANDROID"
+          test -d "$NDK_PATH"
 
           rm -rf build-android apk-out
           "${QT_ANDROID}/bin/qt-cmake" -S . -B build-android -G Ninja \
