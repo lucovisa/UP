@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 jobs:
-  linux-portable:
+  linux:
     name: Linux
     runs-on: ubuntu-24.04
 
@@ -58,6 +58,7 @@ jobs:
             libfontconfig1-dev \
             libfreetype6-dev \
             xvfb \
+            xauth \
             unzip \
             zip
 
@@ -106,7 +107,9 @@ jobs:
         run: |
           QT_ROOT="${{ steps.qt.outputs.root }}"
           export LD_LIBRARY_PATH="${QT_ROOT}/lib:${LD_LIBRARY_PATH:-}"
-          xvfb-run -a ctest --test-dir build --output-on-failure
+          export LANG="C.UTF-8"
+          export LC_ALL="C.UTF-8"
+          xvfb-run -a -s "-screen 0 1280x720x24" ctest --test-dir build --output-on-failure
 
       - name: Pack portable ZIP
         shell: bash
@@ -222,7 +225,7 @@ jobs:
               if path.startswith(qt_root + os.sep):
                   return True
               return bool(re.match(
-                  r"^lib(ssl|crypto|secret-1|gio-2\.0|gobject-2\.0|glib-2\.0)\.so",
+                  r"^lib(ssl|crypto|secret-1|gio-2\.0|gobject-2\.0|glib-2\.0|xcb-cursor|xcb-icccm|xcb-image|xcb-keysyms|xcb-render-util|xcb-shape|xcb-xinerama|xcb-randr|xcb-render|xcb-shm|xcb-xfixes|xcb-sync|xcb-xkb)\.so",
                   soname,
               ))
 
@@ -270,6 +273,7 @@ jobs:
           PY
 
           ls UP-portable/lib/libQt6Core.so* >/dev/null
+          ls UP-portable/lib/libxcb-cursor.so* >/dev/null
 
           cat > UP-portable/UP <<'EOF'
           #!/usr/bin/env sh
@@ -325,18 +329,21 @@ jobs:
           }
 
           check_ldd UP-portable/bin/UP
+          if [ -f UP-portable/plugins/platforms/libqxcb.so ]; then
+            check_ldd UP-portable/plugins/platforms/libqxcb.so
+          fi
           while IFS= read -r -d '' file; do
             check_ldd "$file"
           done < <(find UP-portable/lib UP-portable/plugins UP-portable/qml -type f -name '*.so*' -print0)
 
-          echo "Optional dlopen runtime libraries present in UP-portable/lib:"
-          ls -1 UP-portable/lib/libsecret-1.so* UP-portable/lib/libgio-2.0.so* UP-portable/lib/libssl.so* UP-portable/lib/libcrypto.so* 2>/dev/null || true
+          echo "Bundled runtime libraries check:"
+          ls -1 UP-portable/lib/libxcb-cursor.so* UP-portable/lib/libsecret-1.so* UP-portable/lib/libgio-2.0.so* UP-portable/lib/libssl.so* UP-portable/lib/libcrypto.so* 2>/dev/null || true
 
       - name: Smoke test unpacked ZIP
         shell: bash
         run: |
           set -euo pipefail
-          rm -rf verify_zip verify_home smoke.log
+          rm -rf verify_zip verify_home smoke.log debug.log
           mkdir -p verify_zip verify_home/.config verify_home/.cache verify_home/.local/share verify_home/.local/state verify_home/runtime
           unzip -q UP-linux-x86_64.zip -d verify_zip
 
@@ -344,11 +351,15 @@ jobs:
           APP_DIR="${PWD}/verify_zip/UP-portable"
 
           set +e
-          xvfb-run -a sh -c '
+          xvfb-run -a -e /dev/stderr -s "-screen 0 1280x720x24" sh -c '
             cd "$2"
             exec env -i \
               PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
               DISPLAY="$DISPLAY" \
+              XAUTHORITY="${XAUTHORITY:-}" \
+              LANG="C.UTF-8" \
+              LC_ALL="C.UTF-8" \
+              QT_QPA_PLATFORM="xcb" \
               HOME="$1" \
               XDG_CONFIG_HOME="$1/.config" \
               XDG_CACHE_HOME="$1/.cache" \
@@ -366,6 +377,27 @@ jobs:
           elif [ "$code" -ne 124 ] && [ "$code" -ne 143 ]; then
             echo "Application exited unexpectedly: $code"
             cat smoke.log || true
+            set +e
+            xvfb-run -a -s "-screen 0 1280x720x24" sh -c '
+              cd "$2"
+              exec env -i \
+                PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+                DISPLAY="$DISPLAY" \
+                XAUTHORITY="${XAUTHORITY:-}" \
+                LANG="C.UTF-8" \
+                LC_ALL="C.UTF-8" \
+                QT_QPA_PLATFORM="xcb" \
+                QT_DEBUG_PLUGINS="1" \
+                HOME="$1" \
+                XDG_CONFIG_HOME="$1/.config" \
+                XDG_CACHE_HOME="$1/.cache" \
+                XDG_DATA_HOME="$1/.local/share" \
+                XDG_STATE_HOME="$1/.local/state" \
+                XDG_RUNTIME_DIR="$1/runtime" \
+                timeout --signal=TERM --kill-after=2s 3s "./UP"
+            ' _ "$ISO_HOME" "$APP_DIR" > debug.log 2>&1
+            set -e
+            cat debug.log || true
             exit 1
           fi
 
@@ -385,7 +417,7 @@ jobs:
           name: UP-linux-x86_64-portable
           path: UP-linux-x86_64.zip
 
-  android-package:
+  android:
     name: Android
     runs-on: ubuntu-24.04
 
