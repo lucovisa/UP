@@ -30,7 +30,6 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS
     Network
     Concurrent
 )
-
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
 set(UP_CORE_SOURCES
@@ -108,10 +107,10 @@ else()
     qt_add_executable(UP src/main.cpp ${UP_UI_SOURCES})
 endif()
 
+# Не задаём кастомный OUTPUT_DIRECTORY, чтобы Qt 6.8 корректно собрал backing-ресурсы и qmldir модуля UP
 qt_add_qml_module(UP
     URI UP
     VERSION 1.0
-    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/UP_qml"
     QML_FILES
         src/ui/qml/Main.qml
         src/ui/qml/NavRail.qml

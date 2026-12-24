@@ -15,8 +15,7 @@ install(TARGETS UP
 )
 
 set(UP_DESKTOP_FILE "${CMAKE_CURRENT_BINARY_DIR}/io.github.upproxy.desktop")
-file(WRITE "${UP_DESKTOP_FILE}"
-"[Desktop Entry]
+file(WRITE "${UP_DESKTOP_FILE}" "[Desktop Entry]
 Type=Application
 Name=UP
 Exec=UP

@@ -115,7 +115,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           QT_ROOT="${{ steps.qt.outputs.root }}"
 
           rm -rf UP-portable UP-linux-x86_64.zip qml-imports.json
@@ -196,6 +195,28 @@ jobs:
               cp -rL "${QT_ROOT}/qml/${fallback_qml}" "UP-portable/qml/${fallback_qml}"
             fi
           done
+
+          copied_qml_up=0
+          for qml_mod_dir in \
+            "build/UP" \
+            "build/bin/UP" \
+            "build/UP_qml/UP" \
+            "build/UP_qml" \
+            "build/qml/UP" \
+            "build/src/ui/qml/UP"; do
+            if [ -d "${qml_mod_dir}" ] && [ -f "${qml_mod_dir}/qmldir" ]; then
+              rm -rf UP-portable/qml/UP
+              mkdir -p UP-portable/qml
+              cp -rL "${qml_mod_dir}" UP-portable/qml/UP
+              copied_qml_up=1
+              break
+            fi
+          done
+
+          if [ "$copied_qml_up" -eq 0 ]; then
+            echo "WARN: qmldir for UP not found in standard build dirs; listing candidates:"
+            find build -maxdepth 5 \( -name 'qmldir' -o -name 'Main.qml' -o -name '*UP*.so*' \) || true
+          fi
 
           test -d UP-portable/qml/QtQuick
 
@@ -314,7 +335,6 @@ jobs:
         run: |
           set -euo pipefail
           export LD_LIBRARY_PATH="${PWD}/UP-portable/lib"
-
           check_ldd() {
             local file="$1"
             file -b "$file" | grep -q "ELF" || return 0
@@ -346,7 +366,6 @@ jobs:
           rm -rf verify_zip verify_home smoke.log debug.log
           mkdir -p verify_zip verify_home/.config verify_home/.cache verify_home/.local/share verify_home/.local/state verify_home/runtime
           unzip -q UP-linux-x86_64.zip -d verify_zip
-
           ISO_HOME="${PWD}/verify_home"
           APP_DIR="${PWD}/verify_zip/UP-portable"
 
@@ -473,7 +492,6 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${ANDROID_HOME:-}"
-
           QT_HOST="$(find "${{ runner.temp }}/Qt-host" "${{ github.workspace }}" /opt -maxdepth 4 -type d -path '*/6.8.3/gcc_64' 2>/dev/null | head -n 1 || true)"
           QT_ANDROID="$(find "${{ runner.temp }}/Qt-android" "${{ github.workspace }}" /opt -maxdepth 4 -type d -path '*/6.8.3/android_arm64_v8a' 2>/dev/null | head -n 1 || true)"
           NDK_PATH="${ANDROID_HOME}/ndk/26.1.10909125"
@@ -532,3 +550,4 @@ jobs:
         with:
           name: UP-android-arm64-v8a-package
           path: apk-out/*
+        

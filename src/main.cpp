@@ -1,5 +1,4 @@
 #include "app/ApplicationController.hpp"
-
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -8,9 +7,9 @@
 #include <QQuickStyle>
 
 namespace {
-
 #if !defined(Q_OS_ANDROID)
-QString resolvePortableBaseDir(int argc, char* argv[]) {
+QString resolvePortableBaseDir(int argc, char* argv[])
+{
     const QByteArray appImageEnv = qgetenv("APPIMAGE");
     if (!appImageEnv.isEmpty()) {
         return QFileInfo(QString::fromLocal8Bit(appImageEnv)).absolutePath();
@@ -32,7 +31,8 @@ QString resolvePortableBaseDir(int argc, char* argv[]) {
     return QDir::currentPath();
 }
 
-void setupPortableEnvironment(const QString& baseDir) {
+void setupPortableEnvironment(const QString& baseDir)
+{
     const QFileInfo baseInfo(baseDir);
     if (!baseInfo.isWritable()) {
         return;
@@ -61,15 +61,20 @@ void setupPortableEnvironment(const QString& baseDir) {
     }
 
     const QString qmlDir = QDir(baseDir).filePath(QStringLiteral("qml"));
-    if (QDir(qmlDir).exists() && qEnvironmentVariableIsEmpty("QML2_IMPORT_PATH")) {
-        qputenv("QML2_IMPORT_PATH", qmlDir.toLocal8Bit());
+    if (QDir(qmlDir).exists()) {
+        if (qEnvironmentVariableIsEmpty("QML_IMPORT_PATH")) {
+            qputenv("QML_IMPORT_PATH", qmlDir.toLocal8Bit());
+        }
+        if (qEnvironmentVariableIsEmpty("QML2_IMPORT_PATH")) {
+            qputenv("QML2_IMPORT_PATH", qmlDir.toLocal8Bit());
+        }
     }
 }
 #endif
-
 } // namespace
 
-int main(int argc, char* argv[]) {
+int main(int argc, char* argv[])
+{
 #if !defined(Q_OS_ANDROID)
     setupPortableEnvironment(resolvePortableBaseDir(argc, argv));
 #endif
