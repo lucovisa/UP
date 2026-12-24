@@ -13,9 +13,9 @@ ColumnLayout {
         font.pixelSize: 15
     }
 
-    TextField { id: geoName; placeholderText: "Имя файла например geoip.dat" }
-    TextField { id: geoUrl; placeholderText: "URL базы" }
-    TextField { id: geoSha; placeholderText: "SHA256 hex" }
+    TextField { id: geoName; Layout.fillWidth: true; placeholderText: "Имя файла например geoip.dat" }
+    TextField { id: geoUrl; Layout.fillWidth: true; placeholderText: "URL базы" }
+    TextField { id: geoSha; Layout.fillWidth: true; placeholderText: "SHA256 hex" }
 
     Button {
         text: "Обновить базу"

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 Rectangle {
+    id: root
     color: "#11161f"
     property int currentIndex: 0
     signal selectIndex(int idx)
@@ -25,7 +26,7 @@ Rectangle {
                 height: 52
                 text: modelData.label
                 highlighted: root.currentIndex === modelData.idx
-                onClicked: selectIndex(modelData.idx)
+                onClicked: root.selectIndex(modelData.idx)
             }
         }
 

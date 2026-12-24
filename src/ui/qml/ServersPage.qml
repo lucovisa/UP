@@ -16,10 +16,15 @@ ColumnLayout {
         spacing: 8
 
         TextField {
+            id: searchField
             Layout.fillWidth: true
             placeholderText: "Поиск по серверам"
             text: upApp.filterText
-            onTextChanged: upApp.filterText = text
+            onTextEdited: {
+                if (upApp.filterText !== text) {
+                    upApp.filterText = text
+                }
+            }
         }
 
         Button {

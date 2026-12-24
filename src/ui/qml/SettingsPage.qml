@@ -15,11 +15,12 @@ ColumnLayout {
 
     ComboBox {
         id: corePicker
+        Layout.fillWidth: true
         model: ["xray", "sing-box"]
     }
 
-    TextField { id: coreUrl; placeholderText: "URL релиза ядра" }
-    TextField { id: coreSha; placeholderText: "SHA256 hex" }
+    TextField { id: coreUrl; Layout.fillWidth: true; placeholderText: "URL релиза ядра" }
+    TextField { id: coreSha; Layout.fillWidth: true; placeholderText: "SHA256 hex" }
 
     Button {
         text: "Скачать и проверить"

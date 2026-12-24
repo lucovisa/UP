@@ -8,7 +8,8 @@ ColumnLayout {
     spacing: 8
 
     ScrollView {
-        Layout.fill: true
+        Layout.fillWidth: true
+        Layout.fillHeight: true
 
         TextArea {
             readOnly: true
