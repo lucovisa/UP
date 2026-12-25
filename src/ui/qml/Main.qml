@@ -103,7 +103,8 @@ ApplicationWindow {
             }
 
             StackLayout {
-                Layout.fill: true
+                Layout.fillWidth: true
+                Layout.fillHeight: true
                 currentIndex: root.currentTab
 
                 ServersPage {}
