@@ -28,7 +28,10 @@ ApplicationWindow {
         title: "Выберите файл конфигурации"
         nameFilters: ["Файлы конфигурации (*.json *.yaml *.yml)", "Все файлы (*)"]
         onAccepted: {
-            var localPath = selectedFile.toString().replace(/^file:\/\//, "")
+            var raw = selectedFile.toString()
+            var localPath = raw.startsWith("file://")
+                ? decodeURIComponent(raw.replace(/^file:\/\//, ""))
+                : raw
             root.configPath = localPath
             upApp.connectConfigFile(root.configPath)
         }
@@ -46,7 +49,8 @@ ApplicationWindow {
         }
 
         ColumnLayout {
-            Layout.fill: true
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             spacing: 0
 
             Rectangle {
