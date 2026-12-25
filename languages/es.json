@@ -1,0 +1,19 @@
+{
+  "_meta": {"name": "Spanish", "nativeName": "Español", "code": "es", "version": 1},
+  "app.name": "UP",
+  "nav.home": "Inicio",
+  "nav.servers": "Servidores",
+  "nav.settings": "Ajustes",
+  "status.connected": "Conectado",
+  "status.disconnected": "Desconectado",
+  "settings.appearance": "Apariencia",
+  "settings.theme": "Tema",
+  "settings.theme.system": "Sistema",
+  "settings.theme.dark": "Oscuro",
+  "settings.theme.light": "Claro",
+  "settings.language": "Idioma",
+  "settings.updates": "Actualizaciones",
+  "settings.updateInterval": "Intervalo de comprobación",
+  "settings.updateNotify": "Avisar de actualizaciones",
+  "settings.autoUpdate": "Descargar e instalar automáticamente"
+}

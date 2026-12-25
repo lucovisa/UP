@@ -123,6 +123,11 @@ qt_add_qml_module(UP
     NO_RESOURCE_TARGET_PATH
 )
 
+qt_add_resources(UP up_assets
+    PREFIX "/"
+    FILES assets/up.svg
+)
+
 target_link_libraries(UP PRIVATE
     up_core
     Qt6::Core

@@ -1,0 +1,19 @@
+{
+  "_meta": {"name": "French", "nativeName": "Français", "code": "fr", "version": 1},
+  "app.name": "UP",
+  "nav.home": "Accueil",
+  "nav.servers": "Serveurs",
+  "nav.settings": "Paramètres",
+  "status.connected": "Connecté",
+  "status.disconnected": "Déconnecté",
+  "settings.appearance": "Apparence",
+  "settings.theme": "Thème",
+  "settings.theme.system": "Système",
+  "settings.theme.dark": "Sombre",
+  "settings.theme.light": "Clair",
+  "settings.language": "Langue",
+  "settings.updates": "Mises à jour",
+  "settings.updateInterval": "Fréquence de vérification",
+  "settings.updateNotify": "Notifier des mises à jour",
+  "settings.autoUpdate": "Télécharger et installer automatiquement"
+}

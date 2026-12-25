@@ -2,6 +2,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -82,6 +83,7 @@ int main(int argc, char* argv[])
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("UP"));
     app.setOrganizationName(QStringLiteral("UP"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/up.svg")));
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 

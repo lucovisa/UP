@@ -3,6 +3,7 @@ name: UP Build
 on:
   push:
     branches: [ main ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -117,25 +118,26 @@ jobs:
           set -euo pipefail
           QT_ROOT="${{ steps.qt.outputs.root }}"
 
-          rm -rf UP-portable UP-linux-x86_64.zip qml-imports.json
+          rm -rf UP UP.zip qml-imports.json
 
           mkdir -p \
-            UP-portable/bin \
-            UP-portable/lib \
-            UP-portable/plugins \
-            UP-portable/qml \
-            UP-portable/data
+            UP/bin \
+            UP/lib \
+            UP/plugins \
+            UP/qml \
+            UP/data \
+            UP/mods
 
           if [ -f build/bin/UP ]; then
-            cp build/bin/UP UP-portable/bin/UP
+            cp build/bin/UP UP/bin/UP
           elif [ -f build/UP ]; then
-            cp build/UP UP-portable/bin/UP
+            cp build/UP UP/bin/UP
           else
             echo "UP executable not found"
             find build -type f -executable
             exit 1
           fi
-          chmod +x UP-portable/bin/UP
+          chmod +x UP/bin/UP
 
           mkdir -p assets
           if [ ! -f assets/up.svg ]; then
@@ -148,7 +150,12 @@ jobs:
           </svg>
           EOF
           fi
-          cp assets/up.svg UP-portable/up.svg
+          cp assets/up.svg UP/up.svg
+          mkdir -p UP/languages
+          cp languages/*.json UP/languages/
+          if [ -d mods ]; then
+            cp -a mods/. UP/mods/
+          fi
 
           for plugin_dir in \
             platforms \
@@ -158,7 +165,7 @@ jobs:
             tls \
             imageformats; do
             if [ -d "${QT_ROOT}/plugins/${plugin_dir}" ]; then
-              cp -rL "${QT_ROOT}/plugins/${plugin_dir}" UP-portable/plugins/
+              cp -rL "${QT_ROOT}/plugins/${plugin_dir}" UP/plugins/
             fi
           done
 
@@ -171,7 +178,7 @@ jobs:
             -importPath "${QT_ROOT}/qml" \
             > qml-imports.json
 
-          python3 - "${QT_ROOT}/qml" "UP-portable/qml" <<'PY'
+          python3 - "${QT_ROOT}/qml" "UP/qml" <<'PY'
           import json
           import os
           import shutil
@@ -203,9 +210,9 @@ jobs:
           rm -f qml-imports.json
 
           for fallback_qml in QtQuick/Controls/Basic QtQml/Models QtQml/WorkerScript; do
-            if [ -d "${QT_ROOT}/qml/${fallback_qml}" ] && [ ! -d "UP-portable/qml/${fallback_qml}" ]; then
-              mkdir -p "UP-portable/qml/$(dirname "${fallback_qml}")"
-              cp -rL "${QT_ROOT}/qml/${fallback_qml}" "UP-portable/qml/${fallback_qml}"
+            if [ -d "${QT_ROOT}/qml/${fallback_qml}" ] && [ ! -d "UP/qml/${fallback_qml}" ]; then
+              mkdir -p "UP/qml/$(dirname "${fallback_qml}")"
+              cp -rL "${QT_ROOT}/qml/${fallback_qml}" "UP/qml/${fallback_qml}"
             fi
           done
 
@@ -218,9 +225,9 @@ jobs:
             "build/qml/UP" \
             "build/src/ui/qml/UP"; do
             if [ -d "${qml_mod_dir}" ] && [ -f "${qml_mod_dir}/qmldir" ]; then
-              rm -rf UP-portable/qml/UP
-              mkdir -p UP-portable/qml
-              cp -rL "${qml_mod_dir}" UP-portable/qml/UP
+              rm -rf UP/qml/UP
+              mkdir -p UP/qml
+              cp -rL "${qml_mod_dir}" UP/qml/UP
               copied_qml_up=1
               break
             fi
@@ -231,13 +238,13 @@ jobs:
             find build -maxdepth 5 \( -name 'qmldir' -o -name 'Main.qml' -o -name '*UP*.so*' \) || true
           fi
 
-          test -d UP-portable/qml/QtQuick
+          test -d UP/qml/QtQuick
 
           mapfile -d '' extra_sos < <(
-            find UP-portable/plugins UP-portable/qml -type f -name '*.so*' -print0
+            find UP/plugins UP/qml -type f -name '*.so*' -print0
           )
 
-          python3 - "${QT_ROOT}/lib" "UP-portable/lib" "UP-portable/bin/UP" "${extra_sos[@]}" <<'PY'
+          python3 - "${QT_ROOT}/lib" "UP/lib" "UP/bin/UP" "${extra_sos[@]}" <<'PY'
           import os
           import re
           import shutil
@@ -306,10 +313,10 @@ jobs:
           print("Bundled runtime libraries:", len(copied))
           PY
 
-          ls UP-portable/lib/libQt6Core.so* >/dev/null
-          ls UP-portable/lib/libxcb-cursor.so* >/dev/null
+          ls UP/lib/libQt6Core.so* >/dev/null
+          ls UP/lib/libxcb-cursor.so* >/dev/null
 
-          cat > UP-portable/UP <<'EOF'
+          cat > UP/UP <<'EOF'
           #!/usr/bin/env sh
           set -eu
           HERE="$(CDPATH= cd -- "$(dirname -- "$(readlink -f "$0")")" && pwd)"
@@ -319,9 +326,9 @@ jobs:
           export QML2_IMPORT_PATH="$HERE/qml"
           exec "$HERE/bin/UP" "$@"
           EOF
-          chmod +x UP-portable/UP
+          chmod +x UP/UP
 
-          cat > UP-portable/UP.desktop <<'EOF'
+          cat > UP/UP.desktop <<'EOF'
           [Desktop Entry]
           Type=Application
           Name=UP
@@ -330,26 +337,29 @@ jobs:
           Terminal=false
           Categories=Network;
           EOF
-          chmod +x UP-portable/UP.desktop
+          chmod +x UP/UP.desktop
 
-          test -z "$(find UP-portable -xtype l)"
-          zip -r UP-linux-x86_64.zip UP-portable
+          test -z "$(find UP -xtype l)"
+          zip -r UP.zip UP
 
       - name: Verify portable package
         shell: bash
         run: |
           set -euo pipefail
-          test -x UP-portable/bin/UP
-          test -x UP-portable/UP
-          test -f UP-portable/up.svg
-          unzip -t UP-linux-x86_64.zip
-          find UP-portable -maxdepth 4 -type f | sort
+          test -x UP/bin/UP
+          test -x UP/UP
+          test -f UP/up.svg
+          test -f UP/languages/en.json
+          test -f UP/languages/ru.json
+          test -d UP/mods
+          unzip -t UP.zip
+          find UP -maxdepth 4 -type f | sort
 
       - name: Check shared libraries
         shell: bash
         run: |
           set -euo pipefail
-          export LD_LIBRARY_PATH="${PWD}/UP-portable/lib"
+          export LD_LIBRARY_PATH="${PWD}/UP/lib"
           check_ldd() {
             local file="$1"
             file -b "$file" | grep -q "ELF" || return 0
@@ -363,16 +373,16 @@ jobs:
             fi
           }
 
-          check_ldd UP-portable/bin/UP
-          if [ -f UP-portable/plugins/platforms/libqxcb.so ]; then
-            check_ldd UP-portable/plugins/platforms/libqxcb.so
+          check_ldd UP/bin/UP
+          if [ -f UP/plugins/platforms/libqxcb.so ]; then
+            check_ldd UP/plugins/platforms/libqxcb.so
           fi
           while IFS= read -r -d '' file; do
             check_ldd "$file"
-          done < <(find UP-portable/lib UP-portable/plugins UP-portable/qml -type f -name '*.so*' -print0)
+          done < <(find UP/lib UP/plugins UP/qml -type f -name '*.so*' -print0)
 
           echo "Bundled runtime libraries check:"
-          ls -1 UP-portable/lib/libxcb-cursor.so* UP-portable/lib/libsecret-1.so* UP-portable/lib/libgio-2.0.so* UP-portable/lib/libssl.so* UP-portable/lib/libcrypto.so* 2>/dev/null || true
+          ls -1 UP/lib/libxcb-cursor.so* UP/lib/libsecret-1.so* UP/lib/libgio-2.0.so* UP/lib/libssl.so* UP/lib/libcrypto.so* 2>/dev/null || true
 
       - name: Smoke test unpacked ZIP
         shell: bash
@@ -380,9 +390,9 @@ jobs:
           set -euo pipefail
           rm -rf verify_zip verify_home smoke.log debug.log
           mkdir -p verify_zip verify_home/.config verify_home/.cache verify_home/.local/share verify_home/.local/state verify_home/runtime
-          unzip -q UP-linux-x86_64.zip -d verify_zip
+          unzip -q UP.zip -d verify_zip
           ISO_HOME="${PWD}/verify_home"
-          APP_DIR="${PWD}/verify_zip/UP-portable"
+          APP_DIR="${PWD}/verify_zip/UP"
 
           set +e
           xvfb-run -a -e /dev/stderr -s "-screen 0 1280x720x24" sh -c '
@@ -449,44 +459,28 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: UP-linux-x86_64-portable
-          path: UP-linux-x86_64.zip
+          path: UP.zip
 
   android:
-    name: Android
+    name: Android APK (arm64-v8a)
     runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Python 3.12 for aqtinstall
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Setup Java 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK & NDK
+      - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-34 build-tools;34.0.0 ndk;26.1.10909125'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;26.1.10909125'
 
-      - name: Install Qt 6.8 Android
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.8.3'
-          host: linux
-          target: android
-          arch: android_arm64_v8a
-          dir: ${{ runner.temp }}/Qt-android
-          cache: false
-          aqtversion: '==3.3.0'
-
-      - name: Install Qt 6.8 Desktop (host tools)
+      - name: Install Qt host tools
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
@@ -497,71 +491,97 @@ jobs:
           cache: false
           aqtversion: '==3.3.0'
 
-      - name: Install build deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build
+      - name: Install Qt Android
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: linux
+          target: android
+          arch: android_arm64_v8a
+          dir: ${{ runner.temp }}/Qt-android
+          cache: false
+          aqtversion: '==3.3.0'
 
-      - name: Configure & Build Android package
+      - name: Locate Qt installations
+        id: qt-android
         shell: bash
         run: |
           set -euo pipefail
-          test -n "${ANDROID_HOME:-}"
-          QT_HOST="$(find "${{ runner.temp }}/Qt-host" "${{ github.workspace }}" /opt -maxdepth 4 -type d -path '*/6.8.3/gcc_64' 2>/dev/null | head -n 1 || true)"
-          QT_ANDROID="$(find "${{ runner.temp }}/Qt-android" "${{ github.workspace }}" /opt -maxdepth 4 -type d -path '*/6.8.3/android_arm64_v8a' 2>/dev/null | head -n 1 || true)"
-          NDK_PATH="${ANDROID_HOME}/ndk/26.1.10909125"
+          HOST_QT="$(find "${{ runner.temp }}/Qt-host" -maxdepth 5 -type d -path '*/6.8.3/gcc_64' | head -n 1)"
+          ANDROID_QT="$(find "${{ runner.temp }}/Qt-android" -maxdepth 5 -type d -path '*/6.8.3/android_arm64_v8a' | head -n 1)"
+          test -n "$HOST_QT"
+          test -n "$ANDROID_QT"
+          echo "host=$HOST_QT" >> "$GITHUB_OUTPUT"
+          echo "android=$ANDROID_QT" >> "$GITHUB_OUTPUT"
 
-          test -n "$QT_HOST"
-          test -n "$QT_ANDROID"
-          test -d "$NDK_PATH"
-
-          rm -rf build-android apk-out
-          "${QT_ANDROID}/bin/qt-cmake" -S . -B build-android -G Ninja \
+      - name: Configure Android build
+        env:
+          QT_HOST_ROOT: ${{ steps.qt-android.outputs.host }}
+          QT_ANDROID_ROOT: ${{ steps.qt-android.outputs.android }}
+        run: |
+          set -euo pipefail
+          export ANDROID_SDK_ROOT="${ANDROID_HOME}"
+          export ANDROID_NDK_ROOT="${ANDROID_HOME}/ndk/26.1.10909125"
+          test -f "${ANDROID_NDK_ROOT}/build/cmake/android.toolchain.cmake"
+          cmake -S . -B build-android -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DQT_HOST_PATH="${QT_HOST}" \
-            -DANDROID_SDK_ROOT="${ANDROID_HOME}" \
-            -DANDROID_NDK_ROOT="${NDK_PATH}" \
-            -DQT_ANDROID_ABIS="arm64-v8a" \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_ROOT}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DANDROID_SDK_ROOT="${ANDROID_SDK_ROOT}" \
+            -DANDROID_NDK_ROOT="${ANDROID_NDK_ROOT}" \
+            -DQT_HOST_PATH="${QT_HOST_ROOT}" \
+            -DCMAKE_PREFIX_PATH="${QT_ANDROID_ROOT}" \
             -DUP_BUILD_TESTS=OFF \
             -DUP_ENABLE_STRICT_PRIVACY=ON
 
-          cmake --build build-android --parallel
-
-          targets_list="$(ninja -C build-android -t targets all)"
-          chosen_target=""
-          for candidate in apk UP_make_apk apk_release UP_make_aab aab; do
-            if echo "$targets_list" | grep -q "^${candidate}:"; then
-              chosen_target="$candidate"
-              break
-            fi
-          done
-
-          if [ -n "$chosen_target" ]; then
-            echo "Building target: ${chosen_target}"
-            cmake --build build-android --target "${chosen_target}" --parallel
-          else
-            echo "ERROR: No Android packaging target found in Ninja targets"
-            echo "$targets_list" | head -n 100
+      - name: Build Android APK
+        run: |
+          set -euo pipefail
+          cmake --build build-android --target apk --parallel
+          mkdir -p android-artifact
+          APK="$(find build-android -type f -name '*.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "APK was not generated. Android build output:"
+            find build-android -maxdepth 8 -type f | sort | tail -n 200
             exit 1
           fi
+          cp "$APK" android-artifact/UP-android-arm64.apk
+          sha256sum android-artifact/UP-android-arm64.apk > android-artifact/SHA256SUMS.txt
 
-          mkdir -p apk-out
-          idx=0
-          while IFS= read -r -d '' pkg; do
-            base="$(basename "$pkg")"
-            dest="apk-out/${base}"
-            if [ -e "$dest" ]; then
-              dest="apk-out/${idx}_${base}"
-            fi
-            cp -f "$pkg" "$dest"
-            idx=$((idx + 1))
-          done < <(find build-android -type f \( -name '*.apk' -o -name '*.aab' \) -print0)
-
-          ls -la apk-out
-          test -n "$(ls -A apk-out)"
-
-      - name: Upload artifact
+      - name: Upload Android artifact
         uses: actions/upload-artifact@v4
         with:
-          name: UP-android-arm64-v8a-package
-          path: apk-out/*
+          name: UP-android-arm64
+          path: android-artifact/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download portable package
+        uses: actions/download-artifact@v4
+        with:
+          name: UP-linux-x86_64-portable
+          path: release
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: UP-android-arm64
+          path: release/android
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${GITHUB_REF_NAME}" \
+            release/UP.zip \
+            release/android/UP-android-arm64.apk \
+            release/android/SHA256SUMS.txt \
+            --title "UP ${GITHUB_REF_NAME}" \
+            --generate-notes

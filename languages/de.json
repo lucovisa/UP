@@ -1,0 +1,19 @@
+{
+  "_meta": {"name": "German", "nativeName": "Deutsch", "code": "de", "version": 1},
+  "app.name": "UP",
+  "nav.home": "Startseite",
+  "nav.servers": "Server",
+  "nav.settings": "Einstellungen",
+  "status.connected": "Verbunden",
+  "status.disconnected": "Getrennt",
+  "settings.appearance": "Erscheinungsbild",
+  "settings.theme": "Design",
+  "settings.theme.system": "System",
+  "settings.theme.dark": "Dunkel",
+  "settings.theme.light": "Hell",
+  "settings.language": "Sprache",
+  "settings.updates": "Updates",
+  "settings.updateInterval": "Prüfintervall",
+  "settings.updateNotify": "Über Updates benachrichtigen",
+  "settings.autoUpdate": "Automatisch herunterladen und installieren"
+}

@@ -1,0 +1,19 @@
+{
+  "_meta": {"name": "English", "nativeName": "English", "code": "en", "version": 1},
+  "app.name": "UP",
+  "nav.home": "Home",
+  "nav.servers": "Servers",
+  "nav.settings": "Settings",
+  "status.connected": "Connected",
+  "status.disconnected": "Disconnected",
+  "settings.appearance": "Appearance",
+  "settings.theme": "Theme",
+  "settings.theme.system": "System",
+  "settings.theme.dark": "Dark",
+  "settings.theme.light": "Light",
+  "settings.language": "Language",
+  "settings.updates": "Updates",
+  "settings.updateInterval": "Check interval",
+  "settings.updateNotify": "Notify about updates",
+  "settings.autoUpdate": "Download and install automatically"
+}

@@ -27,3 +27,7 @@ Terminal=false
 install(FILES "${UP_DESKTOP_FILE}"
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
 )
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/up.svg"
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+    RENAME up.svg
+)
