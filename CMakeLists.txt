@@ -30,7 +30,6 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS
     Network
     Concurrent
 )
-find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
 set(UP_CORE_SOURCES
     src/app/ModeTypes.hpp
@@ -73,7 +72,6 @@ target_link_libraries(up_core PUBLIC
     Qt6::Core
     Qt6::Network
     Qt6::Concurrent
-    OpenSSL::Crypto
 )
 
 if(UP_ENABLE_STRICT_PRIVACY)
@@ -113,6 +111,7 @@ qt_add_qml_module(UP
     VERSION 1.0
     QML_FILES
         src/ui/qml/Main.qml
+        src/ui/qml/MainAndroid.qml
         src/ui/qml/NavRail.qml
         src/ui/qml/ModeSelector.qml
         src/ui/qml/ServerCard.qml
@@ -125,7 +124,7 @@ qt_add_qml_module(UP
 
 qt_add_resources(UP up_assets
     PREFIX "/"
-    FILES assets/up.svg
+    FILES assets/up.svg assets/up.png
 )
 
 target_link_libraries(UP PRIVATE

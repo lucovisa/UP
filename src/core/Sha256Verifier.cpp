@@ -1,77 +1,36 @@
 #include "core/Sha256Verifier.hpp"
 
+#include <QCryptographicHash>
 #include <QFile>
-#include <openssl/evp.h>
-
-#include <array>
 
 namespace up::core {
 
 namespace {
 
-// Потоковое вычисление дайджеста без загрузки всего файла в память
+// Потоковое вычисление SHA-256 без загрузки всего файла в память
 QString digestStream(QFile& file, QString* errorOut) {
-    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-    if (!ctx) {
-        if (errorOut) *errorOut = QStringLiteral("Не удалось создать контекст EVP");
-        return {};
-    }
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    QByteArray buffer(65536, Qt::Uninitialized);
 
-    if (EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) != 1) {
-        EVP_MD_CTX_free(ctx);
-        if (errorOut) *errorOut = QStringLiteral("Ошибка инициализации SHA256");
-        return {};
-    }
-
-    std::array<char, 65536> buffer{};
     while (!file.atEnd()) {
-        const qint64 read = file.read(buffer.data(), static_cast<qint64>(buffer.size()));
+        const qint64 read = file.read(buffer.data(), buffer.size());
         if (read < 0) {
-            EVP_MD_CTX_free(ctx);
             if (errorOut) *errorOut = file.errorString();
             return {};
         }
-        if (read > 0 && EVP_DigestUpdate(ctx, buffer.data(), static_cast<size_t>(read)) != 1) {
-            EVP_MD_CTX_free(ctx);
-            if (errorOut) *errorOut = QStringLiteral("Ошибка обновления хеша");
-            return {};
+        if (read > 0) {
+            hash.addData(buffer.constData(), read);
         }
     }
 
-    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
-    unsigned int digestLen = 0;
-    const int ok = EVP_DigestFinal_ex(ctx, digest.data(), &digestLen);
-    EVP_MD_CTX_free(ctx);
-
-    if (ok != 1) {
-        if (errorOut) *errorOut = QStringLiteral("Ошибка финализации хеша");
-        return {};
-    }
-
-    return QByteArray(reinterpret_cast<const char*>(digest.data()),
-                      static_cast<qsizetype>(digestLen))
-        .toHex()
-        .toLower();
+    return QString::fromLatin1(hash.result().toHex());
 }
 
-}
+} // namespace
 
 QString Sha256Verifier::hashData(const QByteArray& data) {
-    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
-    unsigned int digestLen = 0;
-    if (EVP_Digest(data.constData(),
-                   static_cast<size_t>(data.size()),
-                   digest.data(),
-                   &digestLen,
-                   EVP_sha256(),
-                   nullptr) != 1) {
-        return {};
-    }
-
-    return QByteArray(reinterpret_cast<const char*>(digest.data()),
-                      static_cast<qsizetype>(digestLen))
-        .toHex()
-        .toLower();
+    return QString::fromLatin1(
+        QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
 }
 
 QString Sha256Verifier::hashFile(const QString& filePath, QString* errorOut) {
@@ -104,4 +63,4 @@ bool Sha256Verifier::verifyFile(const QString& filePath,
     return true;
 }
 
-}
+} // namespace up::core

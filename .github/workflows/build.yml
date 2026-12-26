@@ -58,6 +58,7 @@ jobs:
             libxcb-xkb1 \
             libfontconfig1-dev \
             libfreetype6-dev \
+            librsvg2-bin \
             xvfb \
             xauth \
             unzip \
@@ -87,6 +88,14 @@ jobs:
           fi
           echo "QT_ROOT=$QT_ROOT"
           echo "root=$QT_ROOT" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare icon resource from project SVG
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f assets/up.svg ] && [ ! -f assets/up.png ]; then
+            rsvg-convert -w 256 -h 256 assets/up.svg -o assets/up.png
+          fi
 
       - name: Configure
         run: |
@@ -139,20 +148,18 @@ jobs:
           fi
           chmod +x UP/bin/UP
 
-          mkdir -p assets
-          if [ ! -f assets/up.svg ]; then
-            cat > assets/up.svg <<'EOF'
-          <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-            <rect width="256" height="256" rx="56" fill="#0b0e14"/>
-            <circle cx="128" cy="128" r="76" fill="none" stroke="#22c55e" stroke-width="10"/>
-            <path d="M128 72v58" stroke="#4ade80" stroke-width="14" stroke-linecap="round"/>
-            <path d="M92 98a52 52 0 1 0 72 0" fill="none" stroke="#e2e8f0" stroke-width="12" stroke-linecap="round"/>
-          </svg>
-          EOF
+          # Keep the icon supplied by the project. Do not generate or overwrite it.
+          if [ -f assets/up.svg ]; then
+            mkdir -p UP/assets
+            cp assets/up.svg UP/assets/up.svg
+            cp assets/up.svg UP/up.svg
+          else
+            echo "WARN: assets/up.svg is absent; the app must provide its icon through Qt resources"
           fi
-          cp assets/up.svg UP/up.svg
           mkdir -p UP/languages
-          cp languages/*.json UP/languages/
+          if [ -d languages ]; then
+            find languages -maxdepth 1 -type f -name '*.json' -exec cp -t UP/languages/ {} +
+          fi
           if [ -d mods ]; then
             cp -a mods/. UP/mods/
           fi
@@ -333,7 +340,7 @@ jobs:
           Type=Application
           Name=UP
           Exec=sh -c 'cd "$(dirname "$1")" && exec ./UP' _ %k
-          Icon=up.svg
+          Icon=up
           Terminal=false
           Categories=Network;
           EOF
@@ -348,7 +355,8 @@ jobs:
           set -euo pipefail
           test -x UP/bin/UP
           test -x UP/UP
-          test -f UP/up.svg
+          if [ -f assets/up.svg ]; then test -f UP/up.svg; fi
+          test -d UP/languages
           test -f UP/languages/en.json
           test -f UP/languages/ru.json
           test -d UP/mods
@@ -455,11 +463,20 @@ jobs:
 
           test -d "${APP_DIR}/data"
 
-      - name: Upload artifact
+      - name: Prepare Actions artifact
+        run: |
+          set -euo pipefail
+          rm -rf actions-artifact
+          mkdir -p actions-artifact
+          cp -a UP actions-artifact/UP
+
+      - name: Upload portable folder as UP.zip
         uses: actions/upload-artifact@v4
         with:
-          name: UP-linux-x86_64-portable
-          path: UP.zip
+          # Upload the UP folder, not UP.zip. GitHub's artifact ZIP is named UP.zip.
+          name: UP.zip
+          path: actions-artifact/**
+          if-no-files-found: error
 
   android:
     name: Android APK (arm64-v8a)
@@ -567,8 +584,8 @@ jobs:
       - name: Download portable package
         uses: actions/download-artifact@v4
         with:
-          name: UP-linux-x86_64-portable
-          path: release
+          name: UP.zip
+          path: release/linux
       - name: Download Android APK
         uses: actions/download-artifact@v4
         with:
@@ -579,8 +596,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          test -d release/linux/UP
+          (cd release/linux && zip -qr UP.zip UP)
           gh release create "${GITHUB_REF_NAME}" \
-            release/UP.zip \
+            release/linux/UP.zip \
             release/android/UP-android-arm64.apk \
             release/android/SHA256SUMS.txt \
             --title "UP ${GITHUB_REF_NAME}" \

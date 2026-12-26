@@ -83,7 +83,7 @@ int main(int argc, char* argv[])
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("UP"));
     app.setOrganizationName(QStringLiteral("UP"));
-    app.setWindowIcon(QIcon(QStringLiteral(":/up.svg")));
+    app.setWindowIcon(QIcon(QStringLiteral(":/up.png")));
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
@@ -99,6 +99,10 @@ int main(int argc, char* argv[])
         []() { QCoreApplication::exit(-1); },
         Qt::QueuedConnection);
 
+#if defined(Q_OS_ANDROID)
+    engine.loadFromModule(QStringLiteral("UP"), QStringLiteral("MainAndroid"));
+#else
     engine.loadFromModule(QStringLiteral("UP"), QStringLiteral("Main"));
+#endif
     return app.exec();
 }

@@ -5,274 +5,187 @@ import QtQuick.Dialogs
 import QtCore
 
 ApplicationWindow {
-    id: root
-    width: 420
-    height: 700
-    minimumWidth: 360
-    minimumHeight: 560
+    id: win
+    width: 1180
+    height: 780
+    minimumWidth: 860
+    minimumHeight: 620
     visible: true
     title: "UP"
-    color: "#0b0e14"
-
-    property int currentTab: 0
-    property string configPath: ""
-    property string selectedServerName: "Автовыбор"
-    property string selectedServerPing: "-- ms"
 
     Settings {
-        id: appSettings
-        category: "Core"
-        property alias configPath: root.configPath
+        id: prefs
+        category: "Appearance"
+        property string theme: "system"
     }
+    SystemPalette { id: systemPalette }
+    property bool dark: prefs.theme === "dark" || (prefs.theme === "system" && systemPalette.window.hslLightness < 0.5)
+    property color page: dark ? "#0b1020" : "#f4f6fb"
+    property color panel: dark ? "#121a2b" : "#ffffff"
+    property color panel2: dark ? "#182338" : "#edf1f8"
+    property color ink: dark ? "#f2f5fb" : "#172033"
+    property color muted: dark ? "#9aa8bd" : "#68758b"
+    property color accent: "#36c99a"
+    property int pageIndex: 0
+    property string configPath: ""
+
+    color: page
+    palette.window: page
+    palette.windowText: ink
+    palette.buttonText: ink
+    palette.text: ink
+    palette.base: panel
+    palette.button: panel2
 
     FileDialog {
-        id: configFileDialog
-        title: "Выберите файл конфигурации"
-        nameFilters: ["Конфигурация (*.json *.yaml *.yml)", "Все файлы (*)"]
+        id: configDialog
+        title: "Выберите конфигурацию"
+        nameFilters: ["Конфигурации (*.json *.yaml *.yml)", "Все файлы (*)"]
         onAccepted: {
-            var raw = selectedFile.toString()
-            root.configPath = raw.startsWith("file://")
-                ? decodeURIComponent(raw.replace(/^file:\/\//, ""))
-                : raw
-            upApp.connectConfigFile(root.configPath)
+            var url = selectedFile.toString()
+            win.configPath = decodeURIComponent(url.replace(/^file:\/\//, ""))
+            upApp.connectConfigFile(win.configPath)
         }
     }
 
-    ColumnLayout {
+    RowLayout {
         anchors.fill: parent
         spacing: 0
 
-        // Верхняя минималистичная шапка
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.margins: 16
-            spacing: 12
-
-            Text {
-                text: "UP"
-                color: "#f8fafc"
-                font.pixelSize: 20
-                font.bold: true
-            }
-
-            Item { Layout.fillWidth: true }
-
-            Button {
-                flat: true
-                text: "Конфиг"
-                palette.buttonText: "#94a3b8"
-                onClicked: configFileDialog.open()
-            }
-        }
-
-        // Основная область вкладок
-        StackLayout {
-            Layout.fillWidth: true
+        Rectangle {
+            Layout.preferredWidth: 238
             Layout.fillHeight: true
-            currentIndex: root.currentTab
-
-            // 0: Главная (стиль Happ)
-            Item {
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    spacing: 28
-                    width: Math.min(parent.width - 48, 340)
-
-                    // Статус
-                    ColumnLayout {
-                        Layout.alignment: Qt.AlignHCenter
-                        spacing: 6
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: upApp.connected ? "Подключено" : "Отключено"
-                            color: upApp.connected ? "#22c55e" : "#e2e8f0"
-                            font.pixelSize: 22
-                            font.bold: true
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: upApp.statusText
-                            color: "#64748b"
-                            font.pixelSize: 13
-                        }
-                    }
-
-                    // Большая круглая кнопка подключения
-                    Item {
-                        Layout.alignment: Qt.AlignHCenter
-                        width: 168
-                        height: 168
-
-                        // Внешнее кольцо
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: width / 2
-                            color: "transparent"
-                            border.width: 3
-                            border.color: upApp.connected ? "#22c55e" : "#1e293b"
-                        }
-
-                        // Сама кнопка
-                        Rectangle {
-                            id: powerCircle
-                            anchors.centerIn: parent
-                            width: 140
-                            height: 140
-                            radius: width / 2
-                            color: upApp.connected ? "#14532d" : "#161b26"
-                            border.width: 1
-                            border.color: upApp.connected ? "#22c55e" : "#2d3748"
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "⏻"
-                                font.pixelSize: 52
-                                color: upApp.connected ? "#4ade80" : "#e2e8f0"
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (upApp.connected) {
-                                        upApp.disconnectCore()
-                                    } else if (root.configPath.length > 0) {
-                                        upApp.connectConfigFile(root.configPath)
-                                    } else {
-                                        configFileDialog.open()
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Карточка выбранного сервера
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 64
-                        radius: 14
-                        color: "#131823"
-                        border.width: 1
-                        border.color: "#1f2937"
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 16
-                            anchors.rightMargin: 16
-                            spacing: 12
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-
-                                Text {
-                                    text: root.selectedServerName
-                                    color: "#f1f5f9"
-                                    font.pixelSize: 15
-                                    font.bold: true
-                                }
-
-                                Text {
-                                    text: "Нажмите, чтобы выбрать сервер"
-                                    color: "#64748b"
-                                    font.pixelSize: 12
-                                }
-                            }
-
-                            Text {
-                                text: root.selectedServerPing
-                                color: "#38bdf8"
-                                font.pixelSize: 13
-                            }
-
-                            Text {
-                                text: "›"
-                                color: "#64748b"
-                                font.pixelSize: 22
-                            }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.currentTab = 1
-                        }
-                    }
-                }
-            }
-
-            // 1: Список серверов и подписок
-            ServersPage {}
-
-            // 2: Настройки (роутинг, ядра, логи)
+            color: panel
+            border.color: dark ? "#243149" : "#e2e7f0"
+            border.width: 1
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 0
-
-                TabBar {
-                    id: settingsTabs
+                anchors.margins: 22
+                spacing: 18
+                RowLayout {
                     Layout.fillWidth: true
-                    background: Rectangle { color: "#11161f" }
-
-                    TabButton { text: "Маршруты" }
-                    TabButton { text: "Логи" }
-                    TabButton { text: "Ядра" }
+                    spacing: 12
+                    Image { source: "qrc:/up.png"; sourceSize.width: 42; sourceSize.height: 42; width: 42; height: 42 }
+                    ColumnLayout { spacing: 0
+                        Label { text: "UP"; font.pixelSize: 23; font.bold: true; color: ink }
+                        Label { text: "PRIVATE CONNECTION"; font.pixelSize: 9; color: muted; font.letterSpacing: 1.4 }
+                    }
                 }
-
-                StackLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    currentIndex: settingsTabs.currentIndex
-
-                    RoutingPage {}
-                    LogsPage {}
-                    SettingsPage {}
+                Rectangle { Layout.fillWidth: true; height: 1; color: dark ? "#26334a" : "#e8edf5" }
+                Repeater {
+                    model: [{name:"Обзор",symbol:"⌂"},{name:"Серверы",symbol:"◇"},{name:"Настройки",symbol:"⚙"}]
+                    delegate: Item {
+                        Layout.fillWidth: true; height: 48
+                        Rectangle { anchors.fill: parent; radius: 12; color: win.pageIndex === index ? (dark ? "#1b3440" : "#e6f7f1") : "transparent" }
+                        RowLayout { anchors.fill: parent; anchors.leftMargin: 14; spacing: 13
+                            Label { text: modelData.symbol; font.pixelSize: 19; color: win.pageIndex === index ? accent : muted }
+                            Label { text: modelData.name; font.pixelSize: 14; font.weight: win.pageIndex === index ? Font.DemiBold : Font.Normal; color: win.pageIndex === index ? ink : muted }
+                        }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.pageIndex = index }
+                    }
                 }
+                Item { Layout.fillHeight: true }
+                Rectangle { Layout.fillWidth: true; radius: 12; color: panel2; implicitHeight: 66
+                    ColumnLayout { anchors.fill: parent; anchors.margins: 12; spacing: 3
+                        Label { text: "Состояние"; color: muted; font.pixelSize: 11 }
+                        Label { text: upApp.connected ? "Подключено" : "Не подключено"; color: upApp.connected ? accent : ink; font.bold: true }
+                    }
+                }
+                Label { text: "UP  •  Linux"; color: muted; font.pixelSize: 10 }
             }
         }
 
-        // Нижняя навигация (3 вкладки)
-        Rectangle {
-            Layout.fillWidth: true
-            height: 60
-            color: "#0f131b"
-            border.width: 1
-            border.color: "#1a2230"
-
+        ColumnLayout {
+            Layout.fillWidth: true; Layout.fillHeight: true; spacing: 0
             RowLayout {
-                anchors.fill: parent
-                spacing: 0
+                Layout.fillWidth: true; Layout.preferredHeight: 76
+                Layout.leftMargin: 30; Layout.rightMargin: 30
+                ColumnLayout { spacing: 2
+                    Label { text: ["Обзор", "Серверы", "Настройки"][win.pageIndex]; color: ink; font.pixelSize: 23; font.bold: true }
+                    Label { text: "Управление защищённым подключением"; color: muted; font.pixelSize: 12 }
+                }
+                Item { Layout.fillWidth: true }
+                Button { text: "Импорт конфигурации"; onClicked: configDialog.open() }
+            }
+            Rectangle { Layout.fillWidth: true; height: 1; color: dark ? "#243149" : "#e2e7f0" }
 
-                Repeater {
-                    model: [
-                        { label: "Главная", idx: 0 },
-                        { label: "Серверы", idx: 1 },
-                        { label: "Настройки", idx: 2 }
-                    ]
-
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-
-                        ColumnLayout {
-                            anchors.centerIn: parent
-                            spacing: 2
-
-                            Text {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: modelData.label
-                                font.pixelSize: 13
-                                font.bold: root.currentTab === modelData.idx
-                                color: root.currentTab === modelData.idx ? "#38bdf8" : "#64748b"
+            StackLayout {
+                Layout.fillWidth: true; Layout.fillHeight: true; currentIndex: win.pageIndex
+                ScrollView {
+                    clip: true
+                    ColumnLayout {
+                        width: parent.width - 64; anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: 20
+                        Rectangle {
+                            Layout.fillWidth: true; Layout.preferredHeight: 250; radius: 22; color: panel; border.color: dark ? "#263650" : "#e4e9f2"
+                            RowLayout { anchors.fill: parent; anchors.margins: 28; spacing: 28
+                                ColumnLayout { Layout.fillWidth: true; spacing: 12
+                                    Label { text: "ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ"; color: muted; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1.5 }
+                                    Label { text: upApp.connected ? "Вы в сети" : "Готово к подключению"; color: ink; font.pixelSize: 28; font.bold: true }
+                                    Label { text: upApp.statusText; color: muted; font.pixelSize: 13; wrapMode: Text.Wrap }
+                                    Button { text: upApp.connected ? "Отключиться" : "Выбрать конфигурацию"; highlighted: true; onClicked: { if (upApp.connected) upApp.disconnectCore(); else configDialog.open() } }
+                                }
+                                Rectangle { Layout.preferredWidth: 190; Layout.preferredHeight: 190; radius: 95; color: upApp.connected ? (dark ? "#123b35" : "#dff8ef") : panel2; border.width: 2; border.color: upApp.connected ? accent : (dark ? "#33425c" : "#d8dfeb")
+                                    Label { anchors.centerIn: parent; text: "↑"; color: upApp.connected ? accent : muted; font.pixelSize: 76; font.bold: true }
+                                }
                             }
                         }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.currentTab = modelData.idx
+                        GridLayout { Layout.fillWidth: true; columns: 2; columnSpacing: 16; rowSpacing: 16
+                            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 112; radius: 16; color: panel
+                                ColumnLayout { anchors.fill: parent; anchors.margins: 18; spacing: 5
+                                    Label { text: "Режим работы"; color: muted; font.pixelSize: 11 }
+                                    Label { text: upApp.runMode; color: ink; font.pixelSize: 19; font.bold: true }
+                                }
+                            }
+                            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 112; radius: 16; color: panel
+                                ColumnLayout { anchors.fill: parent; anchors.margins: 18; spacing: 5
+                                    Label { text: "Локальный DNS"; color: muted; font.pixelSize: 11 }
+                                    Label { text: upApp.localDns ? "Включён" : "Выключен"; color: ink; font.pixelSize: 19; font.bold: true }
+                                }
+                            }
+                        }
+                    }
+                }
+                ColumnLayout {
+                    anchors.fill: parent; anchors.margins: 28; spacing: 14
+                    RowLayout { Layout.fillWidth: true
+                        TextField { id: subUrl; Layout.fillWidth: true; placeholderText: "URL подписки или вставьте конфигурацию" }
+                        Button { text: "Импортировать"; onClicked: { if (subUrl.text.startsWith("http://") || subUrl.text.startsWith("https://")) upApp.fetchSubscription(subUrl.text); else upApp.importSubscriptionPayload(subUrl.text) } }
+                        Button { text: "Проверить задержку"; onClicked: upApp.pingAll("1.1.1.1", 443) }
+                    }
+                    TextField { Layout.fillWidth: true; placeholderText: "Поиск серверов"; text: upApp.filterText; onTextEdited: upApp.filterText = text }
+                    ListView { Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 8; model: upApp.serversModel
+                        delegate: Rectangle { width: ListView.view.width; height: visible ? 76 : 0; visible: upApp.filterText.length === 0 || model.title.toLowerCase().includes(upApp.filterText.toLowerCase()) || model.transportHint.toLowerCase().includes(upApp.filterText.toLowerCase()); radius: 13; color: panel; border.color: dark ? "#263650" : "#e4e9f2"
+                            RowLayout { anchors.fill: parent; anchors.margins: 16
+                                ColumnLayout { Layout.fillWidth: true; spacing: 4; Label { text: model.title; color: ink; font.bold: true }; Label { text: model.transportHint; color: muted; font.pixelSize: 11 } }
+                                Label { text: model.latencyMs >= 0 ? model.latencyMs + " ms" : "—"; color: accent }
+                            }
+                        }
+                    }
+                }
+                ScrollView {
+                    clip: true
+                    ColumnLayout { width: parent.width - 64; anchors.horizontalCenter: parent.horizontalCenter; spacing: 16
+                        Rectangle { Layout.fillWidth: true; radius: 16; color: panel; border.color: dark ? "#263650" : "#e4e9f2"; implicitHeight: 154
+                            ColumnLayout { anchors.fill: parent; anchors.margins: 20; spacing: 10
+                                Label { text: "Внешний вид"; color: ink; font.pixelSize: 17; font.bold: true }
+                                Label { text: "Системная тема используется по умолчанию"; color: muted; font.pixelSize: 12 }
+                                ComboBox { Layout.fillWidth: true; model: [{text:"Системная",value:"system"},{text:"Тёмная",value:"dark"},{text:"Светлая",value:"light"}]; textRole: "text"; currentIndex: prefs.theme === "system" ? 0 : prefs.theme === "dark" ? 1 : 2; onActivated: prefs.theme = model[index].value }
+                            }
+                        }
+                        Rectangle { Layout.fillWidth: true; radius: 16; color: panel; border.color: dark ? "#263650" : "#e4e9f2"; implicitHeight: 194
+                            ColumnLayout { anchors.fill: parent; anchors.margins: 20; spacing: 10
+                                Label { text: "Подключение"; color: ink; font.pixelSize: 17; font.bold: true }
+                                Label { text: "Режим"; color: muted; font.pixelSize: 12 }
+                                ComboBox { Layout.fillWidth: true; model: ["Sing-box", "Xray"]; currentIndex: upApp.runMode.toLowerCase().includes("xray") ? 1 : 0; onActivated: upApp.runMode = currentText }
+                                Switch { text: "Локальный DNS"; checked: upApp.localDns; onToggled: upApp.localDns = checked }
+                            }
+                        }
+                        Rectangle { Layout.fillWidth: true; radius: 16; color: panel; border.color: dark ? "#263650" : "#e4e9f2"; implicitHeight: 110
+                            ColumnLayout { anchors.fill: parent; anchors.margins: 20; spacing: 6
+                                Label { text: "Конфиденциальность"; color: ink; font.pixelSize: 17; font.bold: true }
+                                Label { text: "Телеметрия отключена в этой сборке. Сетевые запросы выполняются только для выбранных пользователем функций."; color: muted; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: 12 }
+                            }
                         }
                     }
                 }
