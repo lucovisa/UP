@@ -1,6 +1,7 @@
 #include "core/Sha256Verifier.hpp"
 
 #include <QCryptographicHash>
+#include <QByteArrayView>
 #include <QFile>
 
 namespace up::core {
@@ -19,7 +20,7 @@ QString digestStream(QFile& file, QString* errorOut) {
             return {};
         }
         if (read > 0) {
-            hash.addData(buffer.constData(), read);
+            hash.addData(QByteArrayView(buffer.constData(), read));
         }
     }
 

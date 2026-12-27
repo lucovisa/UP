@@ -47,7 +47,19 @@ ApplicationWindow {
                 ListView { Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 8; model: upApp.serversModel
                     delegate: Rectangle { width: ListView.view.width; height: 68; radius: 12; color: panel
                         RowLayout { anchors.fill: parent; anchors.margins: 12
-                            ColumnLayout { Layout.fillWidth: true; Label { text: model.title; color: ink; font.bold: true }; Label { text: model.transportHint; color: muted; font.pixelSize: 11 } }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Label {
+                                    text: model.title
+                                    color: ink
+                                    font.bold: true
+                                }
+                                Label {
+                                    text: model.transportHint
+                                    color: muted
+                                    font.pixelSize: 11
+                                }
+                            }
                             Label { text: model.latencyMs >= 0 ? model.latencyMs+" ms" : "—"; color: accent }
                         }
                     }
@@ -67,7 +79,21 @@ ApplicationWindow {
             RowLayout { anchors.fill: parent; anchors.margins: 6
                 Repeater { model: [{name:"Главная",icon:"⌂"},{name:"Серверы",icon:"◇"},{name:"Настройки",icon:"⚙"}]
                     delegate: Item { Layout.fillWidth: true; Layout.fillHeight: true
-                        ColumnLayout { anchors.centerIn: parent; spacing: 2; Label { Layout.alignment: Qt.AlignHCenter; text: modelData.icon; color: win.tab===index ? accent : muted; font.pixelSize: 19 }; Label { text:modelData.name; color:win.tab===index ? ink : muted; font.pixelSize:10 } }
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            spacing: 2
+                            Label {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: modelData.icon
+                                color: win.tab === index ? accent : muted
+                                font.pixelSize: 19
+                            }
+                            Label {
+                                text: modelData.name
+                                color: win.tab === index ? ink : muted
+                                font.pixelSize: 10
+                            }
+                        }
                         MouseArea { anchors.fill: parent; onClicked: win.tab=index }
                     }
                 }

@@ -157,7 +157,20 @@ ApplicationWindow {
                     ListView { Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 8; model: upApp.serversModel
                         delegate: Rectangle { width: ListView.view.width; height: visible ? 76 : 0; visible: upApp.filterText.length === 0 || model.title.toLowerCase().includes(upApp.filterText.toLowerCase()) || model.transportHint.toLowerCase().includes(upApp.filterText.toLowerCase()); radius: 13; color: panel; border.color: dark ? "#263650" : "#e4e9f2"
                             RowLayout { anchors.fill: parent; anchors.margins: 16
-                                ColumnLayout { Layout.fillWidth: true; spacing: 4; Label { text: model.title; color: ink; font.bold: true }; Label { text: model.transportHint; color: muted; font.pixelSize: 11 } }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Label {
+                                        text: model.title
+                                        color: ink
+                                        font.bold: true
+                                    }
+                                    Label {
+                                        text: model.transportHint
+                                        color: muted
+                                        font.pixelSize: 11
+                                    }
+                                }
                                 Label { text: model.latencyMs >= 0 ? model.latencyMs + " ms" : "—"; color: accent }
                             }
                         }
