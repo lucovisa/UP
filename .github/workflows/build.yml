@@ -347,6 +347,7 @@ jobs:
           test -x UP/data/UP
           test -f UP/data/bin/UP
           test -d UP/data/languages
+          test ! -e UP/data/config/UP/UP.conf
           test -f UP/data/languages/en.json
           test -f UP/data/languages/ru.json
           test -d UP/data/mods

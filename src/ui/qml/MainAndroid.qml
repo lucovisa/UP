@@ -9,9 +9,8 @@ ApplicationWindow {
     id: win
     width: 400; height: 820; minimumWidth: 320; minimumHeight: 560
     visible: true; title: "UP"
-    Settings { id: prefs; category: "Appearance"; property string theme: "system"; property string language: "system" }
-    SystemPalette { id: sys }
-    property bool dark: prefs.theme === "dark" || (prefs.theme === "system" && (sys.window.hslLightness < 0 || sys.window.hslLightness < 0.5))
+    Settings { id: prefs; category: "Appearance"; property string theme: "auto"; property string language: "auto" }
+    property bool dark: prefs.theme === "dark" || ((prefs.theme === "auto" || prefs.theme === "system") && systemPrefersDark)
     property string languageCode: T.resolveLanguage(prefs.language)
     function tr(key) { return T.text(languageCode, key) }
     property color page: dark ? "#0b1020" : "#f4f6fb"
@@ -72,12 +71,12 @@ ApplicationWindow {
                     }
                 }
             }
-            ScrollView { id: settingsScroll; clip: true; ColumnLayout { width: settingsScroll.availableWidth - 24; anchors.horizontalCenter: parent.horizontalCenter; spacing: 14
+            ScrollView { id: settingsScroll; clip: true; contentWidth: availableWidth; ColumnLayout { width: Math.max(0, settingsScroll.availableWidth - 24); anchors.horizontalCenter: parent.horizontalCenter; spacing: 14
                 Label { text: win.tr("nav.settings"); color: ink; font.pixelSize: 22; font.bold: true }
                 Label { text: win.tr("settings.appearance"); color: muted }
-                ComboBox { Layout.fillWidth: true; model: [{text:win.tr("theme.system"),value:"system"},{text:win.tr("theme.dark"),value:"dark"},{text:win.tr("theme.light"),value:"light"}]; textRole:"text"; currentIndex: prefs.theme === "system" ? 0 : prefs.theme === "dark" ? 1 : 2; onActivated: prefs.theme = model[index].value }
+                ComboBox { Layout.fillWidth: true; model: [{text:win.tr("theme.auto"),value:"auto"},{text:win.tr("theme.dark"),value:"dark"},{text:win.tr("theme.light"),value:"light"}]; textRole:"text"; currentIndex: prefs.theme === "dark" ? 1 : prefs.theme === "light" ? 2 : 0; onActivated: prefs.theme = model[index].value }
                 Label { text: win.tr("settings.language"); color: muted }
-                ComboBox { Layout.fillWidth: true; model: T.languages; textRole: "name"; currentIndex: win.languageCode === "en" ? 1 : win.languageCode === "de" ? 2 : win.languageCode === "fr" ? 3 : win.languageCode === "es" ? 4 : 0; onActivated: prefs.language = model[index].code }
+                ComboBox { Layout.fillWidth: true; model: T.languages; textRole: "name"; currentIndex: prefs.language === "auto" ? 0 : win.languageCode === "en" ? 1 : win.languageCode === "ru" ? 2 : win.languageCode === "de" ? 3 : win.languageCode === "fr" ? 4 : 5; onActivated: prefs.language = model[index].code }
                 Label { text: win.tr("settings.mode"); color: muted }
                 ComboBox { Layout.fillWidth: true; model: ["Sing-box","Xray"]; currentIndex: upApp.runMode.toLowerCase().includes("xray") ? 1 : 0; onActivated: upApp.runMode = currentText }
                 Switch { text: win.tr("settings.dns"); checked: upApp.localDns; onToggled: upApp.localDns = checked }

@@ -7,6 +7,9 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QDebug>
+#include <QPalette>
+#include <QSettings>
+#include <QStandardPaths>
 
 namespace {
 #if !defined(Q_OS_ANDROID)
@@ -101,6 +104,30 @@ int main(int argc, char* argv[])
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("UP"));
     app.setOrganizationName(QStringLiteral("UP"));
+    app.setApplicationDisplayName(QStringLiteral("UP"));
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+#if !defined(Q_OS_ANDROID)
+    const QString settingsDir = QDir(resolvePortableBaseDir(argc, argv)).filePath(QStringLiteral("data/config"));
+#else
+    const QString settingsDir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+#endif
+    if (!QDir().mkpath(settingsDir)) {
+        qCritical() << "Cannot create settings directory:" << settingsDir;
+        return 2;
+    }
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir);
+    QSettings preferences;
+    if (!preferences.contains(QStringLiteral("Appearance/theme")))
+        preferences.setValue(QStringLiteral("Appearance/theme"), QStringLiteral("auto"));
+    if (!preferences.contains(QStringLiteral("Appearance/language")))
+        preferences.setValue(QStringLiteral("Appearance/language"), QStringLiteral("auto"));
+    if (preferences.value(QStringLiteral("Appearance/theme")).toString() == QStringLiteral("system"))
+        preferences.setValue(QStringLiteral("Appearance/theme"), QStringLiteral("auto"));
+    if (preferences.value(QStringLiteral("Appearance/language")).toString() == QStringLiteral("system"))
+        preferences.setValue(QStringLiteral("Appearance/language"), QStringLiteral("auto"));
+    preferences.sync();
+    const QColor systemWindow = app.palette().color(QPalette::Window);
+    const bool systemPrefersDark = !systemWindow.isValid() || systemWindow.lightnessF() < 0.5;
     app.setWindowIcon(QIcon(QStringLiteral(":/up.png")));
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
@@ -109,6 +136,7 @@ int main(int argc, char* argv[])
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("upApp"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("systemPrefersDark"), systemPrefersDark);
 
     QObject::connect(
         &engine,

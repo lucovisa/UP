@@ -1,8 +1,9 @@
 .pragma library
 
 var languages = [
-    { code: "ru", name: "Русский" },
+    { code: "auto", name: "Auto" },
     { code: "en", name: "English" },
+    { code: "ru", name: "Русский" },
     { code: "de", name: "Deutsch" },
     { code: "fr", name: "Français" },
     { code: "es", name: "Español" }
@@ -22,7 +23,7 @@ var strings = {
         "settings.connection": "Подключение", "settings.mode": "Режим", "settings.dns": "Локальный DNS",
         "settings.privacy": "Конфиденциальность",
         "settings.privacyText": "Телеметрия отключена. Сетевые запросы выполняются только для выбранных функций.",
-        "settings.language": "Язык интерфейса", "theme.system": "Системная", "theme.dark": "Тёмная", "theme.light": "Светлая"
+        "settings.language": "Язык интерфейса", "config.import": "Импорт конфигурации", "dashboard.mode": "Режим работы", "dashboard.localDns": "Локальный DNS", "dns.enabled": "Включён", "dns.disabled": "Выключен", "theme.system": "Системная", "theme.auto": "Авто", "theme.dark": "Тёмная", "theme.light": "Светлая"
     },
     en: {
         "nav.home": "Overview", "nav.servers": "Servers", "nav.settings": "Settings",
@@ -35,7 +36,7 @@ var strings = {
         "settings.themeHint": "Use the system theme by default", "settings.connection": "Connection",
         "settings.mode": "Mode", "settings.dns": "Local DNS", "settings.privacy": "Privacy",
         "settings.privacyText": "Telemetry is disabled. Network requests are made only for selected features.",
-        "settings.language": "Interface language", "theme.system": "System", "theme.dark": "Dark", "theme.light": "Light"
+        "settings.language": "Interface language", "config.import": "Import configuration", "dashboard.mode": "Operation mode", "dashboard.localDns": "Local DNS", "dns.enabled": "Enabled", "dns.disabled": "Disabled", "theme.system": "System", "theme.auto": "Auto", "theme.dark": "Dark", "theme.light": "Light"
     },
     de: {
         "nav.home": "Übersicht", "nav.servers": "Server", "nav.settings": "Einstellungen",
@@ -48,7 +49,7 @@ var strings = {
         "settings.themeHint": "Systemdesign standardmäßig verwenden", "settings.connection": "Verbindung",
         "settings.mode": "Modus", "settings.dns": "Lokales DNS", "settings.privacy": "Datenschutz",
         "settings.privacyText": "Telemetrie ist deaktiviert. Netzwerkanfragen erfolgen nur für ausgewählte Funktionen.",
-        "settings.language": "Oberflächensprache", "theme.system": "System", "theme.dark": "Dunkel", "theme.light": "Hell"
+        "settings.language": "Oberflächensprache", "config.import": "Konfiguration importieren", "dashboard.mode": "Betriebsmodus", "dashboard.localDns": "Lokales DNS", "dns.enabled": "Aktiviert", "dns.disabled": "Deaktiviert", "theme.system": "System", "theme.auto": "Auto", "theme.dark": "Dunkel", "theme.light": "Hell"
     },
     fr: {
         "nav.home": "Accueil", "nav.servers": "Serveurs", "nav.settings": "Paramètres",
@@ -61,7 +62,7 @@ var strings = {
         "settings.themeHint": "Utiliser le thème système par défaut", "settings.connection": "Connexion",
         "settings.mode": "Mode", "settings.dns": "DNS local", "settings.privacy": "Confidentialité",
         "settings.privacyText": "La télémétrie est désactivée. Les requêtes réseau ne sont effectuées que pour les fonctions choisies.",
-        "settings.language": "Langue de l’interface", "theme.system": "Système", "theme.dark": "Sombre", "theme.light": "Clair"
+        "settings.language": "Langue de l’interface", "config.import": "Importer la configuration", "dashboard.mode": "Mode de fonctionnement", "dashboard.localDns": "DNS local", "dns.enabled": "Activé", "dns.disabled": "Désactivé", "theme.system": "Système", "theme.auto": "Auto", "theme.dark": "Sombre", "theme.light": "Clair"
     },
     es: {
         "nav.home": "Inicio", "nav.servers": "Servidores", "nav.settings": "Ajustes",
@@ -74,15 +75,15 @@ var strings = {
         "settings.themeHint": "Usar el tema del sistema por defecto", "settings.connection": "Conexión",
         "settings.mode": "Modo", "settings.dns": "DNS local", "settings.privacy": "Privacidad",
         "settings.privacyText": "La telemetría está desactivada. Solo se realizan solicitudes de red para las funciones elegidas.",
-        "settings.language": "Idioma de la interfaz", "theme.system": "Sistema", "theme.dark": "Oscuro", "theme.light": "Claro"
+        "settings.language": "Idioma de la interfaz", "config.import": "Importar configuración", "dashboard.mode": "Modo de operación", "dashboard.localDns": "DNS local", "dns.enabled": "Activado", "dns.disabled": "Desactivado", "theme.system": "Sistema", "theme.auto": "Automático", "theme.dark": "Oscuro", "theme.light": "Claro"
     }
 }
 
 function resolveLanguage(value) {
-    if (value && value !== "system")
-        return strings[value] ? value : "ru"
+    if (value && value !== "auto" && value !== "system")
+        return strings[value] ? value : "en"
     var systemCode = Qt.locale().name.substring(0, 2).toLowerCase()
-    return strings[systemCode] ? systemCode : "ru"
+    return strings[systemCode] ? systemCode : "en"
 }
 
 function text(language, key) {
