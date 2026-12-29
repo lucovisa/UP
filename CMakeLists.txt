@@ -119,12 +119,28 @@ qt_add_qml_module(UP
         src/ui/qml/RoutingPage.qml
         src/ui/qml/LogsPage.qml
         src/ui/qml/SettingsPage.qml
+        src/ui/qml/Translations.js
     NO_RESOURCE_TARGET_PATH
 )
 
+if(ANDROID)
+    set(UP_ICON_FILE "${CMAKE_CURRENT_SOURCE_DIR}/android/res/mipmap-xxxhdpi/ic_launcher.png")
+else()
+    find_program(RSVG_CONVERT_EXECUTABLE NAMES rsvg-convert REQUIRED)
+    set(UP_ICON_FILE "${CMAKE_CURRENT_BINARY_DIR}/generated/up.png")
+    add_custom_command(
+        OUTPUT "${UP_ICON_FILE}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/generated"
+        COMMAND "${RSVG_CONVERT_EXECUTABLE}" -w 256 -h 256
+                "${CMAKE_CURRENT_SOURCE_DIR}/assets/up.svg" -o "${UP_ICON_FILE}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/up.svg"
+        VERBATIM
+    )
+endif()
+set_source_files_properties("${UP_ICON_FILE}" PROPERTIES QT_RESOURCE_ALIAS "up.png")
 qt_add_resources(UP up_assets
     PREFIX "/"
-    FILES assets/up.svg assets/up.png
+    FILES "${UP_ICON_FILE}"
 )
 
 target_link_libraries(UP PRIVATE

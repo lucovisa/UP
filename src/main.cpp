@@ -6,6 +6,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QDebug>
 
 namespace {
 #if !defined(Q_OS_ANDROID)
@@ -23,45 +24,59 @@ QString resolvePortableBaseDir(int argc, char* argv[])
             canonical = info.absoluteFilePath();
         }
         QDir dir(QFileInfo(canonical).absolutePath());
-        if (dir.dirName() == QStringLiteral("bin") &&
-            (dir.exists(QStringLiteral("../plugins")) || dir.exists(QStringLiteral("../lib")))) {
-            dir.cdUp();
+        if (dir.dirName() == QStringLiteral("bin")) {
+            QDir dataDir = dir;
+            if (dataDir.cdUp() && dataDir.dirName() == QStringLiteral("data") &&
+                (dataDir.exists(QStringLiteral("plugins")) || dataDir.exists(QStringLiteral("lib")))) {
+                dataDir.cdUp();
+                return dataDir.absolutePath();
+            }
+            if (dir.exists(QStringLiteral("../plugins")) || dir.exists(QStringLiteral("../lib"))) {
+                dir.cdUp();
+            }
         }
         return dir.absolutePath();
     }
     return QDir::currentPath();
 }
 
-void setupPortableEnvironment(const QString& baseDir)
+bool setupPortableEnvironment(const QString& baseDir)
 {
     const QFileInfo baseInfo(baseDir);
-    if (!baseInfo.isWritable()) {
-        return;
+    if (!baseInfo.exists() || !baseInfo.isDir() || !baseInfo.isWritable()) {
+        qCritical() << "UP portable directory is not writable:" << baseDir;
+        return false;
     }
 
     const QString dataRoot = QDir(baseDir).filePath(QStringLiteral("data"));
-    const QString cacheDir = QDir(dataRoot).filePath(QStringLiteral("cache"));
+    const QString cacheDir = QDir(baseDir).filePath(QStringLiteral("cache"));
     const QString configDir = QDir(dataRoot).filePath(QStringLiteral("config"));
     const QString storeDir = QDir(dataRoot).filePath(QStringLiteral("store"));
+    const QString stateDir = QDir(dataRoot).filePath(QStringLiteral("state"));
     const QString tmpDir = QDir(dataRoot).filePath(QStringLiteral("tmp"));
 
-    QDir().mkpath(cacheDir);
-    QDir().mkpath(configDir);
-    QDir().mkpath(storeDir);
-    QDir().mkpath(tmpDir);
+    const QStringList requiredDirs{cacheDir, configDir, storeDir, stateDir, tmpDir};
+    for (const QString& path : requiredDirs) {
+        if (!QDir().mkpath(path) || !QFileInfo(path).isWritable()) {
+            qCritical() << "Cannot create writable portable directory:" << path;
+            return false;
+        }
+    }
 
     qputenv("XDG_CACHE_HOME", cacheDir.toLocal8Bit());
     qputenv("XDG_CONFIG_HOME", configDir.toLocal8Bit());
     qputenv("XDG_DATA_HOME", storeDir.toLocal8Bit());
+    qputenv("XDG_STATE_HOME", stateDir.toLocal8Bit());
     qputenv("TMPDIR", tmpDir.toLocal8Bit());
     qputenv("QML_DISK_CACHE_PATH", cacheDir.toLocal8Bit());
 
-    const QString pluginsDir = QDir(baseDir).filePath(QStringLiteral("plugins"));
+    const QString runtimeDir = QDir(baseDir).filePath(QStringLiteral("data"));
+    const QString pluginsDir = QDir(runtimeDir).filePath(QStringLiteral("plugins"));
     if (QDir(pluginsDir).exists() && qEnvironmentVariableIsEmpty("QT_PLUGIN_PATH")) {
         qputenv("QT_PLUGIN_PATH", pluginsDir.toLocal8Bit());
     }
 
-    const QString qmlDir = QDir(baseDir).filePath(QStringLiteral("qml"));
+    const QString qmlDir = QDir(runtimeDir).filePath(QStringLiteral("qml"));
     if (QDir(qmlDir).exists()) {
         if (qEnvironmentVariableIsEmpty("QML_IMPORT_PATH")) {
             qputenv("QML_IMPORT_PATH", qmlDir.toLocal8Bit());
@@ -70,6 +85,7 @@ void setupPortableEnvironment(const QString& baseDir)
             qputenv("QML2_IMPORT_PATH", qmlDir.toLocal8Bit());
         }
     }
+    return true;
 }
 #endif
 } // namespace
@@ -77,7 +93,9 @@ void setupPortableEnvironment(const QString& baseDir)
 int main(int argc, char* argv[])
 {
 #if !defined(Q_OS_ANDROID)
-    setupPortableEnvironment(resolvePortableBaseDir(argc, argv));
+    if (!setupPortableEnvironment(resolvePortableBaseDir(argc, argv))) {
+        return 2;
+    }
 #endif
 
     QGuiApplication app(argc, argv);

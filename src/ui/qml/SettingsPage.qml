@@ -9,7 +9,7 @@ ColumnLayout {
 
     Label {
         text: "Обновление внешних ядер без пересборки UI"
-        color: "#e2e8f0"
+        color: palette.text
         font.pixelSize: 15
     }
 

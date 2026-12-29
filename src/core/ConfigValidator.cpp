@@ -72,8 +72,8 @@ bool ConfigValidator::writeValidatedAtomic(CoreKind core,
         return false;
     }
 
-    // Проверка во временном файле чтобы не трогать рабочий конфиг при ошибке
-    QTemporaryFile tempFile(dir.filePath(QStringLiteral(".up-config-XXXXXX.json")));
+    // Временный файл проверки остаётся в portable temp-каталоге
+    QTemporaryFile tempFile;
     tempFile.setAutoRemove(true);
     if (!tempFile.open()) {
         if (errorOut) *errorOut = tempFile.errorString();

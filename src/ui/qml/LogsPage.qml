@@ -15,8 +15,8 @@ ColumnLayout {
             readOnly: true
             wrapMode: TextArea.Wrap
             text: upApp.logsText
-            color: "#cbd5e1"
-            background: Rectangle { color: "#141922"; radius: 6 }
+            color: palette.text
+            background: Rectangle { color: palette.base; radius: 6 }
         }
     }
 }

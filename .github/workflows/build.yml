@@ -89,14 +89,6 @@ jobs:
           echo "QT_ROOT=$QT_ROOT"
           echo "root=$QT_ROOT" >> "$GITHUB_OUTPUT"
 
-      - name: Prepare icon resource from project SVG
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -f assets/up.svg ] && [ ! -f assets/up.png ]; then
-            rsvg-convert -w 256 -h 256 assets/up.svg -o assets/up.png
-          fi
-
       - name: Configure
         run: |
           QT_ROOT="${{ steps.qt.outputs.root }}"
@@ -130,38 +122,36 @@ jobs:
           rm -rf UP UP.zip qml-imports.json
 
           mkdir -p \
-            UP/bin \
-            UP/lib \
-            UP/plugins \
-            UP/qml \
-            UP/data \
-            UP/mods
+            UP/data/bin \
+            UP/data/lib \
+            UP/data/plugins \
+            UP/data/qml \
+            UP/data/languages \
+            UP/data/mods
 
           if [ -f build/bin/UP ]; then
-            cp build/bin/UP UP/bin/UP
+            cp build/bin/UP UP/data/bin/UP
           elif [ -f build/UP ]; then
-            cp build/UP UP/bin/UP
+            cp build/UP UP/data/bin/UP
           else
             echo "UP executable not found"
             find build -type f -executable
             exit 1
           fi
-          chmod +x UP/bin/UP
+          chmod +x UP/data/bin/UP
 
-          # Keep the icon supplied by the project. Do not generate or overwrite it.
-          if [ -f assets/up.svg ]; then
-            mkdir -p UP/assets
-            cp assets/up.svg UP/assets/up.svg
-            cp assets/up.svg UP/up.svg
-          else
-            echo "WARN: assets/up.svg is absent; the app must provide its icon through Qt resources"
+          # The supplied SVG is compiled into the application icon resource.
+          # Do not ship standalone SVG copies in the portable folder.
+          if find UP -type f -iname '*.svg' -print -quit | grep -q .; then
+            echo "Unexpected standalone SVG in portable package"
+            exit 1
           fi
-          mkdir -p UP/languages
+          mkdir -p UP/data/languages
           if [ -d languages ]; then
-            find languages -maxdepth 1 -type f -name '*.json' -exec cp -t UP/languages/ {} +
+            find languages -maxdepth 1 -type f -name '*.json' -exec cp -t UP/data/languages/ {} +
           fi
           if [ -d mods ]; then
-            cp -a mods/. UP/mods/
+            cp -a mods/. UP/data/mods/
           fi
 
           for plugin_dir in \
@@ -172,7 +162,7 @@ jobs:
             tls \
             imageformats; do
             if [ -d "${QT_ROOT}/plugins/${plugin_dir}" ]; then
-              cp -rL "${QT_ROOT}/plugins/${plugin_dir}" UP/plugins/
+              cp -rL "${QT_ROOT}/plugins/${plugin_dir}" UP/data/plugins/
             fi
           done
 
@@ -185,7 +175,7 @@ jobs:
             -importPath "${QT_ROOT}/qml" \
             > qml-imports.json
 
-          python3 - "${QT_ROOT}/qml" "UP/qml" <<'PY'
+          python3 - "${QT_ROOT}/qml" "UP/data/qml" <<'PY'
           import json
           import os
           import shutil
@@ -217,9 +207,9 @@ jobs:
           rm -f qml-imports.json
 
           for fallback_qml in QtQuick/Controls/Basic QtQml/Models QtQml/WorkerScript; do
-            if [ -d "${QT_ROOT}/qml/${fallback_qml}" ] && [ ! -d "UP/qml/${fallback_qml}" ]; then
-              mkdir -p "UP/qml/$(dirname "${fallback_qml}")"
-              cp -rL "${QT_ROOT}/qml/${fallback_qml}" "UP/qml/${fallback_qml}"
+            if [ -d "${QT_ROOT}/qml/${fallback_qml}" ] && [ ! -d "UP/data/qml/${fallback_qml}" ]; then
+              mkdir -p "UP/data/qml/$(dirname "${fallback_qml}")"
+              cp -rL "${QT_ROOT}/qml/${fallback_qml}" "UP/data/qml/${fallback_qml}"
             fi
           done
 
@@ -232,9 +222,9 @@ jobs:
             "build/qml/UP" \
             "build/src/ui/qml/UP"; do
             if [ -d "${qml_mod_dir}" ] && [ -f "${qml_mod_dir}/qmldir" ]; then
-              rm -rf UP/qml/UP
-              mkdir -p UP/qml
-              cp -rL "${qml_mod_dir}" UP/qml/UP
+              rm -rf UP/data/qml/UP
+              mkdir -p UP/data/qml
+              cp -rL "${qml_mod_dir}" UP/data/qml/UP
               copied_qml_up=1
               break
             fi
@@ -245,13 +235,13 @@ jobs:
             find build -maxdepth 5 \( -name 'qmldir' -o -name 'Main.qml' -o -name '*UP*.so*' \) || true
           fi
 
-          test -d UP/qml/QtQuick
+          test -d UP/data/qml/QtQuick
 
           mapfile -d '' extra_sos < <(
-            find UP/plugins UP/qml -type f -name '*.so*' -print0
+            find UP/data/plugins UP/data/qml -type f -name '*.so*' -print0
           )
 
-          python3 - "${QT_ROOT}/lib" "UP/lib" "UP/bin/UP" "${extra_sos[@]}" <<'PY'
+          python3 - "${QT_ROOT}/lib" "UP/data/lib" "UP/data/bin/UP" "${extra_sos[@]}" <<'PY'
           import os
           import re
           import shutil
@@ -320,26 +310,26 @@ jobs:
           print("Bundled runtime libraries:", len(copied))
           PY
 
-          ls UP/lib/libQt6Core.so* >/dev/null
-          ls UP/lib/libxcb-cursor.so* >/dev/null
+          ls UP/data/lib/libQt6Core.so* >/dev/null
+          ls UP/data/lib/libxcb-cursor.so* >/dev/null
 
-          cat > UP/UP <<'EOF'
+          cat > UP/data/UP <<'EOF'
           #!/usr/bin/env sh
           set -eu
-          HERE="$(CDPATH= cd -- "$(dirname -- "$(readlink -f "$0")")" && pwd)"
-          export LD_LIBRARY_PATH="$HERE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          export QT_PLUGIN_PATH="$HERE/plugins"
-          export QML_IMPORT_PATH="$HERE/qml"
-          export QML2_IMPORT_PATH="$HERE/qml"
-          exec "$HERE/bin/UP" "$@"
+          DATA_DIR="$(CDPATH= cd -- "$(dirname -- "$(readlink -f "$0")")" && pwd)"
+          export LD_LIBRARY_PATH="$DATA_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export QT_PLUGIN_PATH="$DATA_DIR/plugins"
+          export QML_IMPORT_PATH="$DATA_DIR/qml"
+          export QML2_IMPORT_PATH="$DATA_DIR/qml"
+          exec "$DATA_DIR/bin/UP" "$@"
           EOF
-          chmod +x UP/UP
+          chmod +x UP/data/UP
 
           cat > UP/UP.desktop <<'EOF'
           [Desktop Entry]
           Type=Application
           Name=UP
-          Exec=sh -c 'cd "$(dirname "$1")" && exec ./UP' _ %k
+          Exec=sh -c 'cd "$(dirname "$1")" && exec ./data/UP' _ %k
           Icon=up
           Terminal=false
           Categories=Network;
@@ -353,21 +343,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -x UP/bin/UP
-          test -x UP/UP
-          if [ -f assets/up.svg ]; then test -f UP/up.svg; fi
-          test -d UP/languages
-          test -f UP/languages/en.json
-          test -f UP/languages/ru.json
-          test -d UP/mods
+          test -x UP/data/bin/UP
+          test -x UP/data/UP
+          test -f UP/data/bin/UP
+          test -d UP/data/languages
+          test -f UP/data/languages/en.json
+          test -f UP/data/languages/ru.json
+          test -d UP/data/mods
+          test -f UP/UP.desktop
+          if find UP -type f -iname '*.svg' -print -quit | grep -q .; then
+            echo "Standalone SVG must not be shipped"
+            exit 1
+          fi
           unzip -t UP.zip
-          find UP -maxdepth 4 -type f | sort
+          find UP -maxdepth 6 -type f | sort
 
       - name: Check shared libraries
         shell: bash
         run: |
           set -euo pipefail
-          export LD_LIBRARY_PATH="${PWD}/UP/lib"
+          export LD_LIBRARY_PATH="${PWD}/UP/data/lib"
           check_ldd() {
             local file="$1"
             file -b "$file" | grep -q "ELF" || return 0
@@ -381,16 +376,16 @@ jobs:
             fi
           }
 
-          check_ldd UP/bin/UP
-          if [ -f UP/plugins/platforms/libqxcb.so ]; then
-            check_ldd UP/plugins/platforms/libqxcb.so
+          check_ldd UP/data/bin/UP
+          if [ -f UP/data/plugins/platforms/libqxcb.so ]; then
+            check_ldd UP/data/plugins/platforms/libqxcb.so
           fi
           while IFS= read -r -d '' file; do
             check_ldd "$file"
-          done < <(find UP/lib UP/plugins UP/qml -type f -name '*.so*' -print0)
+          done < <(find UP/data/lib UP/data/plugins UP/data/qml -type f -name '*.so*' -print0)
 
           echo "Bundled runtime libraries check:"
-          ls -1 UP/lib/libxcb-cursor.so* UP/lib/libsecret-1.so* UP/lib/libgio-2.0.so* UP/lib/libssl.so* UP/lib/libcrypto.so* 2>/dev/null || true
+          ls -1 UP/data/lib/libxcb-cursor.so* UP/data/lib/libsecret-1.so* UP/data/lib/libgio-2.0.so* UP/data/lib/libssl.so* UP/data/lib/libcrypto.so* 2>/dev/null || true
 
       - name: Smoke test unpacked ZIP
         shell: bash
@@ -418,7 +413,7 @@ jobs:
               XDG_DATA_HOME="$1/.local/share" \
               XDG_STATE_HOME="$1/.local/state" \
               XDG_RUNTIME_DIR="$1/runtime" \
-              timeout --signal=TERM --kill-after=3s 5s "./UP"
+              timeout --signal=TERM --kill-after=3s 5s "./data/UP"
           ' _ "$ISO_HOME" "$APP_DIR" > smoke.log 2>&1
           code=$?
           set -e
@@ -446,7 +441,7 @@ jobs:
                 XDG_DATA_HOME="$1/.local/share" \
                 XDG_STATE_HOME="$1/.local/state" \
                 XDG_RUNTIME_DIR="$1/runtime" \
-                timeout --signal=TERM --kill-after=2s 3s "./UP"
+                timeout --signal=TERM --kill-after=2s 3s "./data/UP"
             ' _ "$ISO_HOME" "$APP_DIR" > debug.log 2>&1
             set -e
             cat debug.log || true
@@ -462,6 +457,13 @@ jobs:
           done
 
           test -d "${APP_DIR}/data"
+          test -d "${APP_DIR}/cache"
+          test -f "${APP_DIR}/UP.desktop"
+          test "$(find "${APP_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')" = "cache data "
+          test -d "${APP_DIR}/data/config"
+          test -d "${APP_DIR}/data/store"
+          test -d "${APP_DIR}/data/state"
+          test -d "${APP_DIR}/data/tmp"
 
       - name: Prepare Actions artifact
         run: |
@@ -479,7 +481,7 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Android APK (arm64-v8a)
+    name: Android
     runs-on: ubuntu-24.04
 
     steps:
@@ -563,13 +565,13 @@ jobs:
             find build-android -maxdepth 8 -type f | sort | tail -n 200
             exit 1
           fi
-          cp "$APK" android-artifact/UP-android-arm64.apk
-          sha256sum android-artifact/UP-android-arm64.apk > android-artifact/SHA256SUMS.txt
+          cp "$APK" android-artifact/Android.apk
+          sha256sum android-artifact/Android.apk > android-artifact/SHA256SUMS.txt
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4
         with:
-          name: UP-android-arm64
+          name: Android
           path: android-artifact/*
           if-no-files-found: error
 
@@ -589,7 +591,7 @@ jobs:
       - name: Download Android APK
         uses: actions/download-artifact@v4
         with:
-          name: UP-android-arm64
+          name: Android
           path: release/android
       - name: Publish release
         env:
@@ -600,7 +602,7 @@ jobs:
           (cd release/linux && zip -qr UP.zip UP)
           gh release create "${GITHUB_REF_NAME}" \
             release/linux/UP.zip \
-            release/android/UP-android-arm64.apk \
+            release/android/Android.apk \
             release/android/SHA256SUMS.txt \
             --title "UP ${GITHUB_REF_NAME}" \
             --generate-notes

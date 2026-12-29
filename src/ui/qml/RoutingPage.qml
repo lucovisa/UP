@@ -9,7 +9,7 @@ ColumnLayout {
 
     Label {
         text: "Обновление гео-баз с проверкой SHA-256"
-        color: "#e2e8f0"
+        color: palette.text
         font.pixelSize: 15
     }
 

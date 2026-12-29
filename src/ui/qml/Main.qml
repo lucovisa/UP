@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import QtCore
+import "Translations.js" as T
 
 ApplicationWindow {
     id: win
@@ -17,9 +18,12 @@ ApplicationWindow {
         id: prefs
         category: "Appearance"
         property string theme: "system"
+        property string language: "system"
     }
     SystemPalette { id: systemPalette }
-    property bool dark: prefs.theme === "dark" || (prefs.theme === "system" && systemPalette.window.hslLightness < 0.5)
+    property bool dark: prefs.theme === "dark" || (prefs.theme === "system" && (systemPalette.window.hslLightness < 0 || systemPalette.window.hslLightness < 0.5))
+    property string languageCode: T.resolveLanguage(prefs.language)
+    function tr(key) { return T.text(languageCode, key) }
     property color page: dark ? "#0b1020" : "#f4f6fb"
     property color panel: dark ? "#121a2b" : "#ffffff"
     property color panel2: dark ? "#182338" : "#edf1f8"
@@ -36,6 +40,11 @@ ApplicationWindow {
     palette.text: ink
     palette.base: panel
     palette.button: panel2
+    palette.highlight: accent
+    palette.highlightedText: "#07130f"
+    palette.placeholderText: muted
+    palette.toolTipBase: panel
+    palette.toolTipText: ink
 
     FileDialog {
         id: configDialog
@@ -73,7 +82,7 @@ ApplicationWindow {
                 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: dark ? "#26334a" : "#e8edf5" }
                 Repeater {
-                    model: [{name:"Обзор",symbol:"⌂"},{name:"Серверы",symbol:"◇"},{name:"Настройки",symbol:"⚙"}]
+                    model: [{name:win.tr("nav.home"),symbol:"⌂"},{name:win.tr("nav.servers"),symbol:"◇"},{name:win.tr("nav.settings"),symbol:"⚙"}]
                     delegate: Item {
                         Layout.fillWidth: true; height: 48
                         Rectangle { anchors.fill: parent; radius: 12; color: win.pageIndex === index ? (dark ? "#1b3440" : "#e6f7f1") : "transparent" }
@@ -88,7 +97,7 @@ ApplicationWindow {
                 Rectangle { Layout.fillWidth: true; radius: 12; color: panel2; implicitHeight: 66
                     ColumnLayout { anchors.fill: parent; anchors.margins: 12; spacing: 3
                         Label { text: "Состояние"; color: muted; font.pixelSize: 11 }
-                        Label { text: upApp.connected ? "Подключено" : "Не подключено"; color: upApp.connected ? accent : ink; font.bold: true }
+                        Label { text: upApp.connected ? win.tr("status.connected") : win.tr("status.disconnected"); color: upApp.connected ? accent : ink; font.bold: true }
                     }
                 }
                 Label { text: "UP  •  Linux"; color: muted; font.pixelSize: 10 }
@@ -101,8 +110,8 @@ ApplicationWindow {
                 Layout.fillWidth: true; Layout.preferredHeight: 76
                 Layout.leftMargin: 30; Layout.rightMargin: 30
                 ColumnLayout { spacing: 2
-                    Label { text: ["Обзор", "Серверы", "Настройки"][win.pageIndex]; color: ink; font.pixelSize: 23; font.bold: true }
-                    Label { text: "Управление защищённым подключением"; color: muted; font.pixelSize: 12 }
+                    Label { text: [win.tr("nav.home"), win.tr("nav.servers"), win.tr("nav.settings")][win.pageIndex]; color: ink; font.pixelSize: 23; font.bold: true }
+                    Label { text: win.tr("header.subtitle"); color: muted; font.pixelSize: 12 }
                 }
                 Item { Layout.fillWidth: true }
                 Button { text: "Импорт конфигурации"; onClicked: configDialog.open() }
@@ -120,10 +129,10 @@ ApplicationWindow {
                             Layout.fillWidth: true; Layout.preferredHeight: 250; radius: 22; color: panel; border.color: dark ? "#263650" : "#e4e9f2"
                             RowLayout { anchors.fill: parent; anchors.margins: 28; spacing: 28
                                 ColumnLayout { Layout.fillWidth: true; spacing: 12
-                                    Label { text: "ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ"; color: muted; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1.5 }
-                                    Label { text: upApp.connected ? "Вы в сети" : "Готово к подключению"; color: ink; font.pixelSize: 28; font.bold: true }
+                                    Label { text: win.tr("dashboard.eyebrow"); color: muted; font.pixelSize: 10; font.bold: true; font.letterSpacing: 1.5 }
+                                    Label { text: upApp.connected ? win.tr("dashboard.connected") : win.tr("dashboard.ready"); color: ink; font.pixelSize: 28; font.bold: true }
                                     Label { text: upApp.statusText; color: muted; font.pixelSize: 13; wrapMode: Text.Wrap }
-                                    Button { text: upApp.connected ? "Отключиться" : "Выбрать конфигурацию"; highlighted: true; onClicked: { if (upApp.connected) upApp.disconnectCore(); else configDialog.open() } }
+                                    Button { text: upApp.connected ? win.tr("dashboard.disconnect") : win.tr("dashboard.connect"); highlighted: true; onClicked: { if (upApp.connected) upApp.disconnectCore(); else configDialog.open() } }
                                 }
                                 Rectangle { Layout.preferredWidth: 190; Layout.preferredHeight: 190; radius: 95; color: upApp.connected ? (dark ? "#123b35" : "#dff8ef") : panel2; border.width: 2; border.color: upApp.connected ? accent : (dark ? "#33425c" : "#d8dfeb")
                                     Label { anchors.centerIn: parent; text: "↑"; color: upApp.connected ? accent : muted; font.pixelSize: 76; font.bold: true }
@@ -149,11 +158,11 @@ ApplicationWindow {
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 28; spacing: 14
                     RowLayout { Layout.fillWidth: true
-                        TextField { id: subUrl; Layout.fillWidth: true; placeholderText: "URL подписки или вставьте конфигурацию" }
-                        Button { text: "Импортировать"; onClicked: { if (subUrl.text.startsWith("http://") || subUrl.text.startsWith("https://")) upApp.fetchSubscription(subUrl.text); else upApp.importSubscriptionPayload(subUrl.text) } }
-                        Button { text: "Проверить задержку"; onClicked: upApp.pingAll("1.1.1.1", 443) }
+                        TextField { id: subUrl; Layout.fillWidth: true; placeholderText: win.tr("servers.placeholder") }
+                        Button { text: win.tr("servers.import"); onClicked: { if (subUrl.text.startsWith("http://") || subUrl.text.startsWith("https://")) upApp.fetchSubscription(subUrl.text); else upApp.importSubscriptionPayload(subUrl.text) } }
+                        Button { text: win.tr("servers.ping"); onClicked: upApp.pingAll("1.1.1.1", 443) }
                     }
-                    TextField { Layout.fillWidth: true; placeholderText: "Поиск серверов"; text: upApp.filterText; onTextEdited: upApp.filterText = text }
+                    TextField { Layout.fillWidth: true; placeholderText: win.tr("servers.search"); text: upApp.filterText; onTextEdited: upApp.filterText = text }
                     ListView { Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 8; model: upApp.serversModel
                         delegate: Rectangle { width: ListView.view.width; height: visible ? 76 : 0; visible: upApp.filterText.length === 0 || model.title.toLowerCase().includes(upApp.filterText.toLowerCase()) || model.transportHint.toLowerCase().includes(upApp.filterText.toLowerCase()); radius: 13; color: panel; border.color: dark ? "#263650" : "#e4e9f2"
                             RowLayout { anchors.fill: parent; anchors.margins: 16
@@ -161,14 +170,18 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     spacing: 4
                                     Label {
+                                        Layout.fillWidth: true
                                         text: model.title
                                         color: ink
                                         font.bold: true
+                                        elide: Text.ElideRight
                                     }
                                     Label {
+                                        Layout.fillWidth: true
                                         text: model.transportHint
                                         color: muted
                                         font.pixelSize: 11
+                                        elide: Text.ElideRight
                                     }
                                 }
                                 Label { text: model.latencyMs >= 0 ? model.latencyMs + " ms" : "—"; color: accent }
@@ -179,25 +192,33 @@ ApplicationWindow {
                 ScrollView {
                     clip: true
                     ColumnLayout { width: parent.width - 64; anchors.horizontalCenter: parent.horizontalCenter; spacing: 16
-                        Rectangle { Layout.fillWidth: true; radius: 16; color: panel; border.color: dark ? "#263650" : "#e4e9f2"; implicitHeight: 154
+                        Rectangle { Layout.fillWidth: true; radius: 16; color: panel; border.color: dark ? "#263650" : "#e4e9f2"; implicitHeight: 224
                             ColumnLayout { anchors.fill: parent; anchors.margins: 20; spacing: 10
-                                Label { text: "Внешний вид"; color: ink; font.pixelSize: 17; font.bold: true }
-                                Label { text: "Системная тема используется по умолчанию"; color: muted; font.pixelSize: 12 }
-                                ComboBox { Layout.fillWidth: true; model: [{text:"Системная",value:"system"},{text:"Тёмная",value:"dark"},{text:"Светлая",value:"light"}]; textRole: "text"; currentIndex: prefs.theme === "system" ? 0 : prefs.theme === "dark" ? 1 : 2; onActivated: prefs.theme = model[index].value }
+                                Label { text: win.tr("settings.appearance"); color: ink; font.pixelSize: 17; font.bold: true }
+                                Label { text: win.tr("settings.themeHint"); color: muted; font.pixelSize: 12 }
+                                ComboBox { Layout.fillWidth: true; model: [{text:win.tr("theme.system"),value:"system"},{text:win.tr("theme.dark"),value:"dark"},{text:win.tr("theme.light"),value:"light"}]; textRole: "text"; currentIndex: prefs.theme === "system" ? 0 : prefs.theme === "dark" ? 1 : 2; onActivated: prefs.theme = model[index].value }
+                                Label { text: win.tr("settings.language"); color: muted; font.pixelSize: 12 }
+                                ComboBox {
+                                    Layout.fillWidth: true
+                                    model: T.languages
+                                    textRole: "name"
+                                    currentIndex: win.languageCode === "en" ? 1 : win.languageCode === "de" ? 2 : win.languageCode === "fr" ? 3 : win.languageCode === "es" ? 4 : 0
+                                    onActivated: prefs.language = model[index].code
+                                }
                             }
                         }
                         Rectangle { Layout.fillWidth: true; radius: 16; color: panel; border.color: dark ? "#263650" : "#e4e9f2"; implicitHeight: 194
                             ColumnLayout { anchors.fill: parent; anchors.margins: 20; spacing: 10
-                                Label { text: "Подключение"; color: ink; font.pixelSize: 17; font.bold: true }
-                                Label { text: "Режим"; color: muted; font.pixelSize: 12 }
+                                Label { text: win.tr("settings.connection"); color: ink; font.pixelSize: 17; font.bold: true }
+                                Label { text: win.tr("settings.mode"); color: muted; font.pixelSize: 12 }
                                 ComboBox { Layout.fillWidth: true; model: ["Sing-box", "Xray"]; currentIndex: upApp.runMode.toLowerCase().includes("xray") ? 1 : 0; onActivated: upApp.runMode = currentText }
-                                Switch { text: "Локальный DNS"; checked: upApp.localDns; onToggled: upApp.localDns = checked }
+                                Switch { text: win.tr("settings.dns"); checked: upApp.localDns; onToggled: upApp.localDns = checked }
                             }
                         }
-                        Rectangle { Layout.fillWidth: true; radius: 16; color: panel; border.color: dark ? "#263650" : "#e4e9f2"; implicitHeight: 110
+                        Rectangle { Layout.fillWidth: true; radius: 16; color: panel; border.color: dark ? "#263650" : "#e4e9f2"; implicitHeight: 132
                             ColumnLayout { anchors.fill: parent; anchors.margins: 20; spacing: 6
-                                Label { text: "Конфиденциальность"; color: ink; font.pixelSize: 17; font.bold: true }
-                                Label { text: "Телеметрия отключена в этой сборке. Сетевые запросы выполняются только для выбранных пользователем функций."; color: muted; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: 12 }
+                                Label { text: win.tr("settings.privacy"); color: ink; font.pixelSize: 17; font.bold: true }
+                                Label { text: win.tr("settings.privacyText"); color: muted; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: 12 }
                             }
                         }
                     }
