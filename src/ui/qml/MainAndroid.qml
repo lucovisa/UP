@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
 import QtCore
 import "Translations.js" as T
 
@@ -9,9 +8,9 @@ ApplicationWindow {
     id: win
     width: 400; height: 820; minimumWidth: 320; minimumHeight: 560
     visible: true; title: "UP"
-    Settings { id: prefs; category: "Appearance"; property string theme: "auto"; property string language: "auto" }
+    Settings { id: prefs; category: "Appearance"; property string theme: "auto"; property string language: "auto"; property string subscriptionUrl: "" }
     property bool dark: prefs.theme === "dark" || ((prefs.theme === "auto" || prefs.theme === "system") && systemPrefersDark)
-    property string languageCode: T.resolveLanguage(prefs.language)
+    property string languageCode: T.resolveLanguage(prefs.language, systemLanguageName)
     function tr(key) { return T.text(languageCode, key) }
     property color page: dark ? "#0b1020" : "#f4f6fb"
     property color panel: dark ? "#121a2b" : "#ffffff"
@@ -20,7 +19,6 @@ ApplicationWindow {
     property color accent: "#36c99a"
     property int tab: 0
     color: page; palette.window: page; palette.windowText: ink; palette.text: ink; palette.buttonText: ink; palette.base: panel; palette.button: panel; palette.highlight: accent; palette.highlightedText: "#07130f"; palette.placeholderText: muted; palette.toolTipBase: panel; palette.toolTipText: ink
-    FileDialog { id: configDialog; title: "Выберите конфигурацию"; nameFilters: ["Конфигурации (*.json *.yaml *.yml)", "Все файлы (*)"]; onAccepted: upApp.connectConfigFile(decodeURIComponent(selectedFile.toString().replace(/^file:\/\//,""))) }
     ColumnLayout { anchors.fill: parent; spacing: 0
         RowLayout { Layout.fillWidth: true; Layout.preferredHeight: 68; Layout.leftMargin: 20; Layout.rightMargin: 20
             Image { source: "qrc:/up.png"; sourceSize.width: 36; sourceSize.height: 36; width: 36; height: 36 }
@@ -35,15 +33,15 @@ ApplicationWindow {
                 Label { Layout.alignment: Qt.AlignHCenter; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: upApp.statusText; color: muted; font.pixelSize: 12 }
                 Rectangle { Layout.alignment: Qt.AlignHCenter; width: 176; height: 176; radius: 88; color: panel; border.width: 3; border.color: upApp.connected ? accent : (dark ? "#34425a" : "#dce3ee")
                     Label { anchors.centerIn: parent; text: "↑"; color: upApp.connected ? accent : muted; font.pixelSize: 76 }
-                    MouseArea { anchors.fill: parent; onClicked: upApp.connected ? upApp.disconnectCore() : configDialog.open() }
+                    MouseArea { anchors.fill: parent; onClicked: if (upApp.connected) upApp.disconnectCore(); else win.tab = 1 }
                 }
-                Button { Layout.fillWidth: true; text: upApp.connected ? win.tr("dashboard.disconnect") : win.tr("dashboard.connect"); highlighted: true; onClicked: upApp.connected ? upApp.disconnectCore() : configDialog.open() }
+                Button { Layout.fillWidth: true; text: upApp.connected ? win.tr("dashboard.disconnect") : "Choose subscription"; highlighted: true; onClicked: if (upApp.connected) upApp.disconnectCore(); else win.tab = 1 }
                 Item { Layout.fillHeight: true }
             }
             ColumnLayout { Layout.fillWidth: true; Layout.fillHeight: true; Layout.margins: 16; spacing: 12
-                TextField { id: sub; Layout.fillWidth: true; placeholderText: win.tr("servers.placeholder") }
+                TextField { id: sub; Layout.fillWidth: true; text: prefs.subscriptionUrl; placeholderText: win.tr("servers.placeholder"); onTextEdited: prefs.subscriptionUrl = text }
                 RowLayout { Layout.fillWidth: true
-                    Button { Layout.fillWidth: true; text: win.tr("servers.import"); onClicked: { if (sub.text.startsWith("http")) upApp.fetchSubscription(sub.text); else upApp.importSubscriptionPayload(sub.text) } }
+                    Button { Layout.fillWidth: true; text: win.tr("servers.import"); onClicked: { if (sub.text.trim().startsWith("http://") || sub.text.trim().startsWith("https://")) upApp.fetchSubscription(sub.text.trim()) } }
                     Button { text: win.tr("servers.ping"); onClicked: upApp.pingAll("1.1.1.1",443) }
                 }
                 ListView { Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 8; model: upApp.serversModel

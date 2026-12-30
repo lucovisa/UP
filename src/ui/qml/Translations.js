@@ -18,7 +18,7 @@ var strings = {
         "dashboard.ready": "Готово к подключению", "dashboard.connect": "Выбрать конфигурацию",
         "dashboard.disconnect": "Отключиться", "servers.import": "Импортировать",
         "servers.ping": "Проверить задержку", "servers.search": "Поиск серверов",
-        "servers.placeholder": "URL подписки или вставьте конфигурацию",
+        "servers.placeholder": "URL подписки",
         "settings.appearance": "Внешний вид", "settings.themeHint": "Системная тема используется по умолчанию",
         "settings.connection": "Подключение", "settings.mode": "Режим", "settings.dns": "Локальный DNS",
         "settings.privacy": "Конфиденциальность",
@@ -32,7 +32,7 @@ var strings = {
         "dashboard.connected": "You are connected", "dashboard.ready": "Ready to connect",
         "dashboard.connect": "Choose configuration", "dashboard.disconnect": "Disconnect",
         "servers.import": "Import", "servers.ping": "Check latency", "servers.search": "Search servers",
-        "servers.placeholder": "Subscription URL or configuration", "settings.appearance": "Appearance",
+        "servers.placeholder": "Subscription URL", "settings.appearance": "Appearance",
         "settings.themeHint": "Use the system theme by default", "settings.connection": "Connection",
         "settings.mode": "Mode", "settings.dns": "Local DNS", "settings.privacy": "Privacy",
         "settings.privacyText": "Telemetry is disabled. Network requests are made only for selected features.",
@@ -45,7 +45,7 @@ var strings = {
         "dashboard.connected": "Verbunden", "dashboard.ready": "Bereit zum Verbinden",
         "dashboard.connect": "Konfiguration wählen", "dashboard.disconnect": "Trennen",
         "servers.import": "Importieren", "servers.ping": "Latenz prüfen", "servers.search": "Server suchen",
-        "servers.placeholder": "Abo-URL oder Konfiguration", "settings.appearance": "Darstellung",
+        "servers.placeholder": "Abonnement-URL", "settings.appearance": "Darstellung",
         "settings.themeHint": "Systemdesign standardmäßig verwenden", "settings.connection": "Verbindung",
         "settings.mode": "Modus", "settings.dns": "Lokales DNS", "settings.privacy": "Datenschutz",
         "settings.privacyText": "Telemetrie ist deaktiviert. Netzwerkanfragen erfolgen nur für ausgewählte Funktionen.",
@@ -58,7 +58,7 @@ var strings = {
         "dashboard.connected": "Vous êtes connecté", "dashboard.ready": "Prêt à se connecter",
         "dashboard.connect": "Choisir une configuration", "dashboard.disconnect": "Déconnecter",
         "servers.import": "Importer", "servers.ping": "Vérifier la latence", "servers.search": "Rechercher des serveurs",
-        "servers.placeholder": "URL d’abonnement ou configuration", "settings.appearance": "Apparence",
+        "servers.placeholder": "URL d’abonnement", "settings.appearance": "Apparence",
         "settings.themeHint": "Utiliser le thème système par défaut", "settings.connection": "Connexion",
         "settings.mode": "Mode", "settings.dns": "DNS local", "settings.privacy": "Confidentialité",
         "settings.privacyText": "La télémétrie est désactivée. Les requêtes réseau ne sont effectuées que pour les fonctions choisies.",
@@ -71,7 +71,7 @@ var strings = {
         "dashboard.connected": "Estás conectado", "dashboard.ready": "Listo para conectar",
         "dashboard.connect": "Elegir configuración", "dashboard.disconnect": "Desconectar",
         "servers.import": "Importar", "servers.ping": "Comprobar latencia", "servers.search": "Buscar servidores",
-        "servers.placeholder": "URL de suscripción o configuración", "settings.appearance": "Apariencia",
+        "servers.placeholder": "URL de suscripción", "settings.appearance": "Apariencia",
         "settings.themeHint": "Usar el tema del sistema por defecto", "settings.connection": "Conexión",
         "settings.mode": "Modo", "settings.dns": "DNS local", "settings.privacy": "Privacidad",
         "settings.privacyText": "La telemetría está desactivada. Solo se realizan solicitudes de red para las funciones elegidas.",
@@ -79,14 +79,15 @@ var strings = {
     }
 }
 
-function resolveLanguage(value) {
+function resolveLanguage(value, systemName) {
     if (value && value !== "auto" && value !== "system")
         return strings[value] ? value : "en"
-    var systemCode = Qt.locale().name.substring(0, 2).toLowerCase()
+    var localeName = systemName && systemName.length ? systemName : Qt.locale().name
+    var systemCode = localeName.substring(0, 2).toLowerCase()
     return strings[systemCode] ? systemCode : "en"
 }
 
 function text(language, key) {
-    var dictionary = strings[language] || strings.ru
-    return dictionary[key] || strings.ru[key] || key
+    var dictionary = strings[language] || strings.en
+    return dictionary[key] || strings.en[key] || key
 }

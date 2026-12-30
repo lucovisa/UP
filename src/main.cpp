@@ -10,6 +10,8 @@
 #include <QPalette>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStyleHints>
+#include <QLocale>
 
 namespace {
 #if !defined(Q_OS_ANDROID)
@@ -126,8 +128,11 @@ int main(int argc, char* argv[])
     if (preferences.value(QStringLiteral("Appearance/language")).toString() == QStringLiteral("system"))
         preferences.setValue(QStringLiteral("Appearance/language"), QStringLiteral("auto"));
     preferences.sync();
-    const QColor systemWindow = app.palette().color(QPalette::Window);
-    const bool systemPrefersDark = !systemWindow.isValid() || systemWindow.lightnessF() < 0.5;
+    // Prefer the platform's explicit color-scheme hint. If the desktop does not
+    // expose one, keep the product's safe default: dark, never accidental light.
+    const Qt::ColorScheme systemScheme = app.styleHints()->colorScheme();
+    const bool systemPrefersDark = systemScheme != Qt::ColorScheme::Light;
+    const QString systemLanguageName = QLocale::system().name();
     app.setWindowIcon(QIcon(QStringLiteral(":/up.png")));
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
@@ -137,6 +142,7 @@ int main(int argc, char* argv[])
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("upApp"), &controller);
     engine.rootContext()->setContextProperty(QStringLiteral("systemPrefersDark"), systemPrefersDark);
+    engine.rootContext()->setContextProperty(QStringLiteral("systemLanguageName"), systemLanguageName);
 
     QObject::connect(
         &engine,
