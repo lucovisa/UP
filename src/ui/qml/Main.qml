@@ -551,7 +551,20 @@ ApplicationWindow {
                             }
                             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 90; radius: 12; color: panelColor; border.color: borderColor
                                 RowLayout { anchors.fill: parent; anchors.margins: 16
-                                    ColumnLayout { Layout.fillWidth: true; spacing: 4; Label { text: win.tr("settings.dns"); color: textColor; font.pixelSize: 14 }; Label { text: upApp.localDns ? win.tr("dns.enabled") : win.tr("dns.disabled"); color: secondaryText; font.pixelSize: 11 } }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Label {
+                                            text: win.tr("settings.dns")
+                                            color: textColor
+                                            font.pixelSize: 14
+                                        }
+                                        Label {
+                                            text: upApp.localDns ? win.tr("dns.enabled") : win.tr("dns.disabled")
+                                            color: secondaryText
+                                            font.pixelSize: 11
+                                        }
+                                    }
                                     Switch { checked: upApp.localDns; onToggled: upApp.localDns = checked }
                                 }
                             }
@@ -563,7 +576,20 @@ ApplicationWindow {
                     Item {
                         ColumnLayout {
                             anchors.fill: parent; anchors.margins: 28; spacing: 12
-                            RowLayout { Layout.fillWidth: true; Label { text: win.tr("nav.logs"); color: textColor; font.pixelSize: 20; font.weight: Font.DemiBold }; Item { Layout.fillWidth: true }; Button { text: win.tr("logs.copy"); onClicked: logArea.selectAll() } }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label {
+                                    text: win.tr("nav.logs")
+                                    color: textColor
+                                    font.pixelSize: 20
+                                    font.weight: Font.DemiBold
+                                }
+                                Item { Layout.fillWidth: true }
+                                Button {
+                                    text: win.tr("logs.copy")
+                                    onClicked: logArea.selectAll()
+                                }
+                            }
                             ScrollView { Layout.fillWidth: true; Layout.fillHeight: true
                                 TextArea { id: logArea; width: parent.width; readOnly: true; selectByMouse: true; text: upApp.logsText; color: textColor; font.family: "monospace"; font.pixelSize: 11; wrapMode: TextEdit.Wrap; background: Rectangle { radius: 10; color: panelColor; border.color: borderColor } }
                             }
@@ -594,7 +620,19 @@ ApplicationWindow {
                                 Rectangle { Layout.fillWidth: true; implicitHeight: 120; radius: 12; color: panelColor; border.color: borderColor
                                     ColumnLayout { anchors.fill: parent; anchors.margins: 16; spacing: 8
                                         Label { text: win.tr("settings.connection"); color: textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                                        RowLayout { Layout.fillWidth: true; Label { Layout.fillWidth: true; text: win.tr("settings.dns"); color: textColor; font.pixelSize: 12 }; Switch { checked: upApp.localDns; onToggled: upApp.localDns = checked } }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Label {
+                                                Layout.fillWidth: true
+                                                text: win.tr("settings.dns")
+                                                color: textColor
+                                                font.pixelSize: 12
+                                            }
+                                            Switch {
+                                                checked: upApp.localDns
+                                                onToggled: upApp.localDns = checked
+                                            }
+                                        }
                                     }
                                 }
                                 Label { Layout.fillWidth: true; text: win.tr("settings.privacyText"); color: secondaryText; font.pixelSize: 10; wrapMode: Text.Wrap }
