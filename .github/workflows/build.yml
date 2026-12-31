@@ -140,6 +140,9 @@ jobs:
           fi
           chmod +x UP/data/bin/UP
 
+          # Keep the original application avatar available to the portable launcher.
+          install -D -m 0644 build/generated/up.png UP/data/up.png
+
           # The supplied SVG is compiled into the application icon resource.
           # Do not ship standalone SVG copies in the portable folder.
           if find UP -type f -iname '*.svg' -print -quit | grep -q .; then
@@ -330,7 +333,7 @@ jobs:
           Type=Application
           Name=UP
           Exec=sh -c 'cd "$(dirname "$1")" && exec ./data/UP' _ %k
-          Icon=up
+          Icon=./data/up.png
           Terminal=false
           Categories=Network;
           EOF
@@ -346,6 +349,7 @@ jobs:
           test -x UP/data/bin/UP
           test -x UP/data/UP
           test -f UP/data/bin/UP
+          test -s UP/data/up.png
           test -d UP/data/languages
           test ! -e UP/data/config/UP/UP.conf
           test -f UP/data/languages/en.json

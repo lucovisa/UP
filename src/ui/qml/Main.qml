@@ -73,16 +73,16 @@ ApplicationWindow {
                     Layout.alignment: Qt.AlignHCenter
                     width: 40; height: 40; radius: 12
                     color: accent
-                    Label { anchors.centerIn: parent; text: "U"; color: "white"; font.pixelSize: 24; font.bold: true }
+                    Image { anchors.centerIn: parent; source: "qrc:/up.png"; sourceSize.width: 30; sourceSize.height: 30; width: 30; height: 30 }
                 }
                 Rectangle { Layout.fillWidth: true; Layout.leftMargin: 13; Layout.rightMargin: 13; height: 1; color: borderColor; Layout.topMargin: 7; Layout.bottomMargin: 7 }
                 Repeater {
                     model: [
-                        { glyph: "→", hint: "Connection", page: 0 },
-                        { glyph: "+", hint: "Servers", page: 1 },
-                        { glyph: "◎", hint: "Routing", page: 2 },
-                        { glyph: "⌁", hint: "Logs", page: 3 },
-                        { glyph: "⚙", hint: "Settings", page: 4 }
+                        { icon: "connect", hint: "Connection", page: 0 },
+                        { icon: "plus", hint: "Servers", page: 1 },
+                        { icon: "globe", hint: "Routing", page: 2 },
+                        { icon: "activity", hint: "Logs", page: 3 },
+                        { icon: "settings", hint: "Settings", page: 4 }
                     ]
                     delegate: Item {
                         Layout.fillWidth: true
@@ -101,11 +101,13 @@ ApplicationWindow {
                             color: accent
                             visible: win.pageIndex === modelData.page
                         }
-                        Label {
+                        Image {
                             anchors.centerIn: parent
-                            text: modelData.glyph
-                            color: win.pageIndex === modelData.page ? accent : secondaryText
-                            font.pixelSize: 23
+                            source: "qrc:/icons/" + modelData.icon + ".svg"
+                            sourceSize.width: 22
+                            sourceSize.height: 22
+                            width: 22
+                            height: 22
                         }
                         ToolTip.visible: navMouse.containsMouse
                         ToolTip.text: modelData.hint
@@ -148,8 +150,9 @@ ApplicationWindow {
                     Label { text: win.tr("nav.servers"); color: textColor; font.pixelSize: 23; font.weight: Font.DemiBold }
                     Item { Layout.fillWidth: true }
                     ToolButton {
-                        text: "↻"
-                        font.pixelSize: 20
+                        icon.source: "qrc:/icons/refresh.svg"
+                        icon.width: 20
+                        icon.height: 20
                         palette.buttonText: secondaryText
                         onClicked: if (prefs.subscriptionUrl.trim().length > 0) upApp.fetchSubscription(prefs.subscriptionUrl.trim())
                         ToolTip.visible: hovered
@@ -177,7 +180,7 @@ ApplicationWindow {
                         spacing: 7
                         RowLayout {
                             Layout.fillWidth: true
-                            Label { text: "↗"; color: accent; font.pixelSize: 16 }
+                            Image { source: "qrc:/icons/connect.svg"; sourceSize.width: 18; sourceSize.height: 18; width: 18; height: 18 }
                             Label { text: win.tr("servers.subscription"); color: textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
                             Item { Layout.fillWidth: true }
                             Label { text: serverList.count > 0 ? win.tr("servers.loaded") : win.tr("servers.notLoaded"); color: secondaryText; font.pixelSize: 10 }
@@ -259,7 +262,7 @@ ApplicationWindow {
                             Rectangle {
                                 width: 34; height: 34; radius: 17
                                 color: dark ? "#333044" : "#e9e5ff"
-                                Label { anchors.centerIn: parent; text: "◇"; color: accent; font.pixelSize: 17 }
+                                Image { anchors.centerIn: parent; source: "qrc:/icons/server.svg"; sourceSize.width: 19; sourceSize.height: 19; width: 19; height: 19 }
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -443,7 +446,7 @@ ApplicationWindow {
                                     Rectangle {
                                         width: 38; height: 38; radius: 19
                                         color: accentSoft
-                                        Label { anchors.centerIn: parent; text: "◇"; color: accent; font.pixelSize: 19 }
+                                        Image { anchors.centerIn: parent; source: "qrc:/icons/server.svg"; sourceSize.width: 20; sourceSize.height: 20; width: 20; height: 20 }
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true
@@ -524,7 +527,7 @@ ApplicationWindow {
                                     border.color: win.selectedServerIndex === index ? accent : borderColor
                                     RowLayout {
                                         anchors.fill: parent; anchors.margins: 13; spacing: 12
-                                        Rectangle { width: 36; height: 36; radius: 18; color: accentSoft; Label { anchors.centerIn: parent; text: "◇"; color: accent; font.pixelSize: 18 } }
+                                        Rectangle { width: 36; height: 36; radius: 18; color: accentSoft; Image { anchors.centerIn: parent; source: "qrc:/icons/server.svg"; sourceSize.width: 20; sourceSize.height: 20; width: 20; height: 20 } }
                                         ColumnLayout { Layout.fillWidth: true; spacing: 3
                                             Label { Layout.fillWidth: true; text: model.title; color: textColor; font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight }
                                             Label { Layout.fillWidth: true; text: model.transportHint; color: secondaryText; font.pixelSize: 10; elide: Text.ElideRight }

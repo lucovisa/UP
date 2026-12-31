@@ -143,6 +143,21 @@ qt_add_resources(UP up_assets
     FILES "${UP_ICON_FILE}"
 )
 
+qt_add_resources(UP ui_icons
+    PREFIX "/icons"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons"
+    FILES
+        assets/icons/connect.svg
+        assets/icons/plus.svg
+        assets/icons/globe.svg
+        assets/icons/activity.svg
+        assets/icons/settings.svg
+        assets/icons/server.svg
+        assets/icons/home.svg
+        assets/icons/info.svg
+        assets/icons/refresh.svg
+)
+
 target_link_libraries(UP PRIVATE
     up_core
     Qt6::Core

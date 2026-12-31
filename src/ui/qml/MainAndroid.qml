@@ -83,16 +83,18 @@ ApplicationWindow {
         }
         Rectangle { Layout.fillWidth: true; height: 68; color: panel
             RowLayout { anchors.fill: parent; anchors.margins: 6
-                Repeater { model: [{name:win.tr("nav.home"),icon:"⌂"},{name:win.tr("nav.servers"),icon:"◇"},{name:win.tr("nav.settings"),icon:"⚙"}]
+                Repeater { model: [{name:win.tr("nav.home"),icon:"home"},{name:win.tr("nav.servers"),icon:"server"},{name:win.tr("nav.settings"),icon:"settings"}]
                     delegate: Item { Layout.fillWidth: true; Layout.fillHeight: true
                         ColumnLayout {
                             anchors.centerIn: parent
                             spacing: 2
-                            Label {
+                            Image {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: modelData.icon
-                                color: win.tab === index ? accent : muted
-                                font.pixelSize: 19
+                                source: "qrc:/icons/" + modelData.icon + ".svg"
+                                sourceSize.width: 21
+                                sourceSize.height: 21
+                                width: 21
+                                height: 21
                             }
                             Label {
                                 text: modelData.name
