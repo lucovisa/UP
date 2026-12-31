@@ -1,5 +1,6 @@
 import os, sys, json, base64, socket, time, subprocess, hashlib, tempfile, ssl, re
 from pathlib import Path
+from contextlib import contextmanager
 from urllib.parse import urlsplit, parse_qsl, unquote
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, HTTPSHandler
 
@@ -49,16 +50,55 @@ def profile(uri, port):
                 inbounds=[dict(listen='127.0.0.1',port=port,protocol='socks',settings=dict(auth='noauth',udp=False))],
                 outbounds=[dict(protocol=proto,settings=settings,streamSettings=stream)])
 
+def formats(config):
+    outbound = config['outbounds'][0]
+    settings = outbound['settings']
+    if 'servers' in settings:
+        peer = settings['servers'][0].copy()
+    else:
+        peer = settings['vnext'][0].copy()
+        peer.update(peer.pop('users')[0])
+    yield dict(config,outbounds=[dict(outbound,settings=peer)])
+    yield config
+
+@contextmanager
+def config_file(config,directory):
+    # Keep credentials in memory
+    with tempfile.TemporaryDirectory(dir=directory) as tmp:
+        path = Path(tmp)/'config.json'
+        with os.fdopen(os.memfd_create('up-config'),'w+b') as data:
+            data.write(json.dumps(config).encode())
+            data.seek(0)
+            path.symlink_to('/proc/self/fd/'+str(data.fileno()))
+            yield path,data.fileno()
+
+def checked_config(binary,config,diagnose=False):
+    for variant in formats(config):
+        with config_file(variant,binary.parent) as (path,fd):
+            try:
+                subprocess.run([binary,'run','-test','-c',path],pass_fds=(fd,),
+                               stdin=subprocess.DEVNULL,timeout=12,check=True,
+                               stdout=subprocess.PIPE if diagnose else subprocess.DEVNULL,
+                               stderr=subprocess.STDOUT)
+                return variant
+            except subprocess.CalledProcessError as error:
+                if diagnose and error.stdout:
+                    message = (error.stdout or b'')[-2048:].decode('utf-8','replace')
+                    print('Xray config test',error.returncode,repr(message),file=sys.stderr)
+                if error.returncode!=23:
+                    raise
+                failure = error
+    raise failure
+
 def serve(request):
-    config = profile(request['uri'],request['port'])
+    config = checked_config(CORE,profile(request['uri'],request['port']))
     address = ('127.0.0.1',request['port'])
     with socket.socket() as test:
         test.bind(address)
-    with subprocess.Popen([CORE,'run','-format','json','-c','stdin:'],stdin=subprocess.PIPE,
-                          stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as child:
+    with config_file(config,CORE.parent) as (path,fd), subprocess.Popen(
+            [CORE,'run','-c',path],pass_fds=(fd,),stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as child:
         try:
-            child.stdin.write(json.dumps(config).encode())
-            child.stdin.close()
             for _ in range(100):
                 if child.poll() is not None:
                     return 4
@@ -150,10 +190,8 @@ def unpack(asset,candidate,license_path=None):
 def validate(candidate,wanted):
     if version(candidate)!=wanted:
         raise ValueError()
-    example = profile('trojan://test@example.org:443',10808)
-    subprocess.run([candidate,'run','-test','-format','json','-c','stdin:'],
-                   input=json.dumps(example).encode(),timeout=12,check=True,
-                   stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    example = profile('trojan://up-config-check-2026@example.org:443?security=tls&type=raw',10808)
+    checked_config(candidate,example,diagnose=True)
 
 def update(install):
     import fcntl
