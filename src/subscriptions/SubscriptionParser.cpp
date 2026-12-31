@@ -39,7 +39,7 @@ SubscriptionFormat SubscriptionParser::detectFormat(const QByteArray& rawPayload
         return SubscriptionFormat::Unknown;
     }
 
-    const QByteArray decoded = decodeBase64Flexible(trimmed);
+    const QByteArray decoded = trimmed.contains("://") ? QByteArray{} : decodeBase64Flexible(trimmed);
     if (!decoded.isEmpty() && (decoded.contains("://") || decoded.contains('\n'))) {
         return SubscriptionFormat::Base64List;
     }
@@ -71,7 +71,7 @@ bool SubscriptionParser::parse(const QByteArray& rawPayload,
 
     if (fmt == SubscriptionFormat::Base64List) {
         const QByteArray trimmed = rawPayload.trimmed();
-        QByteArray decoded = decodeBase64Flexible(trimmed);
+        QByteArray decoded = trimmed.contains("://") ? QByteArray{} : decodeBase64Flexible(trimmed);
         const QString text = (!decoded.isEmpty() && decoded.contains("://"))
                                  ? QString::fromUtf8(decoded)
                                  : QString::fromUtf8(trimmed);

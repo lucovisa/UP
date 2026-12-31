@@ -26,45 +26,19 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS
     Qml
     Quick
     QuickControls2
-    QuickDialogs2
     Network
     Concurrent
 )
 
 set(UP_CORE_SOURCES
     src/app/ModeTypes.hpp
-    src/core/ConfigValidator.hpp
-    src/core/ConfigValidator.cpp
     src/core/Sha256Verifier.hpp
     src/core/Sha256Verifier.cpp
-    src/core/CoreManager.hpp
-    src/core/CoreManager.cpp
     src/subscriptions/SchemaV3Document.hpp
     src/subscriptions/SchemaV3Document.cpp
     src/subscriptions/SubscriptionParser.hpp
     src/subscriptions/SubscriptionParser.cpp
-    src/subscriptions/GeoUpdater.hpp
-    src/subscriptions/GeoUpdater.cpp
-    src/network/PingService.hpp
-    src/network/PingService.cpp
-    src/network/KillSwitchController.hpp
-    src/network/KillSwitchController.cpp
-    src/security/SecretStore.hpp
 )
-
-if(ANDROID)
-    find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
-    list(APPEND UP_CORE_SOURCES src/security/SecretStoreAndroid.cpp)
-elseif(UNIX AND NOT APPLE)
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(LIBSECRET REQUIRED libsecret-1)
-    list(APPEND UP_CORE_SOURCES src/security/SecretStoreLinux.cpp)
-    set_source_files_properties(src/security/SecretStoreLinux.cpp
-        PROPERTIES COMPILE_DEFINITIONS QT_NO_KEYWORDS
-    )
-else()
-    message(FATAL_ERROR "Поддерживаются только платформы Linux и Android")
-endif()
 
 add_library(up_core STATIC ${UP_CORE_SOURCES})
 target_include_directories(up_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -79,8 +53,6 @@ if(UP_ENABLE_STRICT_PRIVACY)
 endif()
 
 if(UNIX AND NOT ANDROID AND NOT APPLE)
-    target_include_directories(up_core PRIVATE ${LIBSECRET_INCLUDE_DIRS})
-    target_link_libraries(up_core PRIVATE ${LIBSECRET_LIBRARIES})
     target_compile_definitions(up_core PUBLIC UP_PLATFORM_LINUX=1)
 endif()
 
@@ -99,8 +71,11 @@ qt_policy(SET QTP0001 NEW)
 qt_policy(SET QTP0004 NEW)
 
 if(ANDROID)
-    qt_add_library(UP SHARED src/main.cpp ${UP_UI_SOURCES})
-    target_link_libraries(UP PRIVATE log android)
+    qt_add_executable(UP src/main.cpp ${UP_UI_SOURCES})
+    add_library(xray SHARED IMPORTED)
+    set_target_properties(xray PROPERTIES IMPORTED_LOCATION "${CMAKE_CURRENT_BINARY_DIR}/libxray.so")
+    set_property(TARGET UP APPEND PROPERTY QT_ANDROID_EXTRA_LIBS "${CMAKE_CURRENT_BINARY_DIR}/libxray.so")
+    target_link_libraries(UP PRIVATE log android xray)
 else()
     qt_add_executable(UP src/main.cpp ${UP_UI_SOURCES})
 endif()
@@ -112,19 +87,25 @@ qt_add_qml_module(UP
     QML_FILES
         src/ui/qml/Main.qml
         src/ui/qml/MainAndroid.qml
-        src/ui/qml/NavRail.qml
-        src/ui/qml/ModeSelector.qml
-        src/ui/qml/ServerCard.qml
-        src/ui/qml/ServersPage.qml
-        src/ui/qml/RoutingPage.qml
-        src/ui/qml/LogsPage.qml
-        src/ui/qml/SettingsPage.qml
-        src/ui/qml/Translations.js
+        src/ui/qml/Shell.qml
+    RESOURCE_PREFIX "/"
     NO_RESOURCE_TARGET_PATH
 )
 
 if(ANDROID)
-    set(UP_ICON_FILE "${CMAKE_CURRENT_SOURCE_DIR}/android/res/mipmap-xxxhdpi/ic_launcher.png")
+    find_program(RSVG_CONVERT_EXECUTABLE NAMES rsvg-convert REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+    set(ANDROID_PACKAGE "${CMAKE_CURRENT_BINARY_DIR}/android-package")
+    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/android/" DESTINATION "${ANDROID_PACKAGE}")
+    set(densities mdpi hdpi xhdpi xxhdpi xxxhdpi)
+    set(sizes 48 72 96 144 192)
+    foreach(density size IN ZIP_LISTS densities sizes)
+        set(folder "${ANDROID_PACKAGE}/res/mipmap-${density}")
+        file(MAKE_DIRECTORY "${folder}")
+        set(UP_ICON_FILE "${folder}/ic_launcher.png")
+        execute_process(COMMAND "${RSVG_CONVERT_EXECUTABLE}" -w "${size}" -h "${size}"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/assets/up.svg" -o "${UP_ICON_FILE}"
+                        COMMAND_ERROR_IS_FATAL ANY)
+    endforeach()
 else()
     find_program(RSVG_CONVERT_EXECUTABLE NAMES rsvg-convert REQUIRED)
     set(UP_ICON_FILE "${CMAKE_CURRENT_BINARY_DIR}/generated/up.png")
@@ -143,19 +124,8 @@ qt_add_resources(UP up_assets
     FILES "${UP_ICON_FILE}"
 )
 
-qt_add_resources(UP ui_icons
-    PREFIX "/icons"
-    BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons"
-    FILES
-        assets/icons/connect.svg
-        assets/icons/plus.svg
-        assets/icons/globe.svg
-        assets/icons/activity.svg
-        assets/icons/settings.svg
-        assets/icons/server.svg
-        assets/icons/home.svg
-        assets/icons/info.svg
-        assets/icons/refresh.svg
+qt_add_resources(UP languages PREFIX "/" FILES
+    languages/en.json languages/ru.json languages/de.json languages/fr.json languages/es.json
 )
 
 target_link_libraries(UP PRIVATE
@@ -165,7 +135,6 @@ target_link_libraries(UP PRIVATE
     Qt6::Qml
     Qt6::Quick
     Qt6::QuickControls2
-    Qt6::QuickDialogs2
     Qt6::Network
 )
 

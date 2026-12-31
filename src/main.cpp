@@ -7,7 +7,11 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QDebug>
-#include <QPalette>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QFile>
+#include <QWindow>
+#include <QUrl>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStyleHints>
@@ -17,11 +21,6 @@ namespace {
 #if !defined(Q_OS_ANDROID)
 QString resolvePortableBaseDir(int argc, char* argv[])
 {
-    const QByteArray appImageEnv = qgetenv("APPIMAGE");
-    if (!appImageEnv.isEmpty()) {
-        return QFileInfo(QString::fromLocal8Bit(appImageEnv)).absolutePath();
-    }
-
     if (argc > 0 && argv[0] != nullptr) {
         const QFileInfo info(QString::fromLocal8Bit(argv[0]));
         QString canonical = info.canonicalFilePath();
@@ -117,32 +116,49 @@ int main(int argc, char* argv[])
         qCritical() << "Cannot create settings directory:" << settingsDir;
         return 2;
     }
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDir);
-    QSettings preferences;
-    if (!preferences.contains(QStringLiteral("Appearance/theme")))
-        preferences.setValue(QStringLiteral("Appearance/theme"), QStringLiteral("auto"));
-    if (!preferences.contains(QStringLiteral("Appearance/language")))
-        preferences.setValue(QStringLiteral("Appearance/language"), QStringLiteral("auto"));
-    if (preferences.value(QStringLiteral("Appearance/theme")).toString() == QStringLiteral("system"))
-        preferences.setValue(QStringLiteral("Appearance/theme"), QStringLiteral("auto"));
-    if (preferences.value(QStringLiteral("Appearance/language")).toString() == QStringLiteral("system"))
-        preferences.setValue(QStringLiteral("Appearance/language"), QStringLiteral("auto"));
+    const QString file = QDir(settingsDir).filePath("UP/UP.conf");
+    QSettings preferences(file, QSettings::IniFormat);
+    QSettings old(QDir(settingsDir).filePath("UP/UP.ini"), QSettings::IniFormat);
+    for(const auto& key : {"Appearance/theme","Appearance/language"}){
+        auto value = preferences.value(key,old.value(key,"auto")).toString();
+        preferences.setValue(key,value=="system" ? QStringLiteral("auto") : value);
+    }
     preferences.sync();
-    // Prefer the platform's explicit color-scheme hint. If the desktop does not
-    // expose one, keep the product's safe default: dark, never accidental light.
-    const Qt::ColorScheme systemScheme = app.styleHints()->colorScheme();
-    const bool systemPrefersDark = systemScheme != Qt::ColorScheme::Light;
-    const QString systemLanguageName = QLocale::system().name();
-    app.setWindowIcon(QIcon(QStringLiteral(":/up.png")));
-
+    if(preferences.status()!=QSettings::NoError) return 2;
+    QVariantMap catalogs;
+    const auto load = [&](const QDir& dir){
+        for(const auto& name:dir.entryList({"*.json"}, QDir::Files|QDir::NoSymLinks)){
+            QFile input(dir.filePath(name));
+            if(input.size()>262144 || !input.open(QIODevice::ReadOnly)) continue;
+            const auto code=QFileInfo(name).completeBaseName().toLower();
+            auto dict=catalogs.value(code).toMap();
+            auto obj=QJsonDocument::fromJson(input.readAll()).object();
+            for(auto i=obj.begin();i!=obj.end();++i)
+                if(i.value().isString()) dict.insert(i.key(),i.value().toString());
+            if(!dict.isEmpty() && code!="auto") catalogs.insert(code,dict);
+        }
+    };
+    load(QDir(":/languages"));
+#ifndef Q_OS_ANDROID
+    load(QDir(QCoreApplication::applicationDirPath()+"/../languages"));
+    app.setDesktopFileName("UP");
+#endif
+    QIcon logo(":/up.png");
+    if(logo.pixmap(32).isNull()) return 3;
+    app.setWindowIcon(logo);
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     up::app::ApplicationController controller;
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("upApp"), &controller);
-    engine.rootContext()->setContextProperty(QStringLiteral("systemPrefersDark"), systemPrefersDark);
-    engine.rootContext()->setContextProperty(QStringLiteral("systemLanguageName"), systemLanguageName);
+    engine.rootContext()->setContextProperty("configFile",QUrl::fromLocalFile(file));
+    engine.rootContext()->setContextProperty("translations",catalogs);
+    engine.rootContext()->setContextProperty("systemLanguageName",QLocale::system().name());
+    engine.rootContext()->setContextProperty("platformHints",app.styleHints());
+    QObject::connect(&engine,&QQmlApplicationEngine::objectCreated,&app,[logo](QObject* obj,const QUrl&){
+        if(auto *window=qobject_cast<QWindow*>(obj)) window->setIcon(logo);
+    });
 
     QObject::connect(
         &engine,
@@ -152,9 +168,9 @@ int main(int argc, char* argv[])
         Qt::QueuedConnection);
 
 #if defined(Q_OS_ANDROID)
-    engine.loadFromModule(QStringLiteral("UP"), QStringLiteral("MainAndroid"));
+    engine.load(QUrl("qrc:/src/ui/qml/MainAndroid.qml"));
 #else
-    engine.loadFromModule(QStringLiteral("UP"), QStringLiteral("Main"));
+    engine.load(QUrl("qrc:/src/ui/qml/Main.qml"));
 #endif
     return app.exec();
 }

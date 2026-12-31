@@ -2,10 +2,10 @@ name: UP Build
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
     tags: [ "v*" ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 concurrency:
@@ -39,7 +39,6 @@ jobs:
             pkg-config \
             file \
             libssl-dev \
-            libsecret-1-dev \
             libgl1-mesa-dev \
             libxkbcommon-dev \
             libxkbcommon-x11-dev \
@@ -58,6 +57,7 @@ jobs:
             libxcb-xkb1 \
             libfontconfig1-dev \
             libfreetype6-dev \
+            desktop-file-utils \
             librsvg2-bin \
             xvfb \
             xauth \
@@ -113,6 +113,14 @@ jobs:
           export LC_ALL="C.UTF-8"
           xvfb-run -a -s "-screen 0 1280x720x24" ctest --test-dir build --output-on-failure
 
+      - name: Fetch and test official Xray
+        env:
+          UP_BUILD_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I -B tests/bootstrap.py
+          unset UP_BUILD_TOKEN
+          python3 -I -B tests/runtime_test.py build/xray
+
       - name: Pack portable ZIP
         shell: bash
         run: |
@@ -140,15 +148,8 @@ jobs:
           fi
           chmod +x UP/data/bin/UP
 
-          # Keep the original application avatar available to the portable launcher.
-          install -D -m 0644 build/generated/up.png UP/data/up.png
-
-          # The supplied SVG is compiled into the application icon resource.
-          # Do not ship standalone SVG copies in the portable folder.
-          if find UP -type f -iname '*.svg' -print -quit | grep -q .; then
-            echo "Unexpected standalone SVG in portable package"
-            exit 1
-          fi
+          install -m755 build/xray UP/data/bin/xray
+          cp runtime/*.py build/Xray-LICENSE UP/data/
           mkdir -p UP/data/languages
           if [ -d languages ]; then
             find languages -maxdepth 1 -type f -name '*.json' -exec cp -t UP/data/languages/ {} +
@@ -216,29 +217,11 @@ jobs:
             fi
           done
 
-          copied_qml_up=0
-          for qml_mod_dir in \
-            "build/UP" \
-            "build/bin/UP" \
-            "build/UP_qml/UP" \
-            "build/UP_qml" \
-            "build/qml/UP" \
-            "build/src/ui/qml/UP"; do
-            if [ -d "${qml_mod_dir}" ] && [ -f "${qml_mod_dir}/qmldir" ]; then
-              rm -rf UP/data/qml/UP
-              mkdir -p UP/data/qml
-              cp -rL "${qml_mod_dir}" UP/data/qml/UP
-              copied_qml_up=1
-              break
-            fi
-          done
-
-          if [ "$copied_qml_up" -eq 0 ]; then
-            echo "WARN: qmldir for UP not found in standard build dirs; listing candidates:"
-            find build -maxdepth 5 \( -name 'qmldir' -o -name 'Main.qml' -o -name '*UP*.so*' \) || true
-          fi
-
           test -d UP/data/qml/QtQuick
+          cd UP/data/qml
+          rm -rf QtQuick/Controls/{Fusion,Imagine,Material,Universal,FluentWinUI3,Windows,macOS,iOS} QtQuick/Dialogs QtQuick/VirtualKeyboard QtQuick/Particles QtQuick/LocalStorage
+          cd ../../..
+
 
           mapfile -d '' extra_sos < <(
             find UP/data/plugins UP/data/qml -type f -name '*.so*' -print0
@@ -317,30 +300,19 @@ jobs:
           ls UP/data/lib/libxcb-cursor.so* >/dev/null
 
           cat > UP/data/UP <<'EOF'
-          #!/usr/bin/env sh
-          set -eu
-          DATA_DIR="$(CDPATH= cd -- "$(dirname -- "$(readlink -f "$0")")" && pwd)"
-          export LD_LIBRARY_PATH="$DATA_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          export QT_PLUGIN_PATH="$DATA_DIR/plugins"
-          export QML_IMPORT_PATH="$DATA_DIR/qml"
-          export QML2_IMPORT_PATH="$DATA_DIR/qml"
-          exec "$DATA_DIR/bin/UP" "$@"
+          #!/bin/sh
+          exec /usr/bin/python3 -I -B "$(dirname "$(readlink -f "$0")")/launcher.py" "$@"
           EOF
           chmod +x UP/data/UP
-
-          cat > UP/UP.desktop <<'EOF'
-          [Desktop Entry]
-          Type=Application
-          Name=UP
-          Exec=sh -c 'cd "$(dirname "$1")" && exec ./data/UP' _ %k
-          Icon=./data/up.png
-          Terminal=false
-          Categories=Network;
-          EOF
+          cp cmake/up.desktop.in UP/UP.desktop
+          printf 'X-UP-Icon=%s\n' "$(base64 -w0 build/generated/up.png)" >> UP/UP.desktop
+          desktop-file-validate UP/UP.desktop
+          find UP/data/qml -type f \( -iname '*.svg' -o -iname '*.png' \) -delete
           chmod +x UP/UP.desktop
 
           test -z "$(find UP -xtype l)"
-          zip -r UP.zip UP
+          zip -q -9 -r UP.zip UP
+          du -h UP.zip
 
       - name: Verify portable package
         shell: bash
@@ -349,7 +321,9 @@ jobs:
           test -x UP/data/bin/UP
           test -x UP/data/UP
           test -f UP/data/bin/UP
-          test -s UP/data/up.png
+          test -x UP/data/bin/xray
+          test -z "$(find UP -iname '*.zip' -print -quit)"
+          test -z "$(find UP -iname '*.png' -print -quit)"
           test -d UP/data/languages
           test ! -e UP/data/config/UP/UP.conf
           test -f UP/data/languages/en.json
@@ -465,24 +439,19 @@ jobs:
           test -d "${APP_DIR}/cache"
           test -f "${APP_DIR}/UP.desktop"
           test "$(find "${APP_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')" = "cache data "
+          test -s "${APP_DIR}/cache/up.png"
+          desktop-file-validate "${APP_DIR}/UP.desktop"
+          grep -q '^theme=auto' "${APP_DIR}/data/config/UP/UP.conf"
+          grep -q '^language=auto' "${APP_DIR}/data/config/UP/UP.conf"
           test -d "${APP_DIR}/data/config"
           test -d "${APP_DIR}/data/store"
           test -d "${APP_DIR}/data/state"
           test -d "${APP_DIR}/data/tmp"
 
-      - name: Prepare Actions artifact
-        run: |
-          set -euo pipefail
-          rm -rf actions-artifact
-          mkdir -p actions-artifact
-          cp -a UP actions-artifact/UP
-
-      - name: Upload portable folder as UP.zip
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          # Upload the UP folder, not UP.zip. GitHub's artifact ZIP is named UP.zip.
-          name: UP.zip
-          path: actions-artifact/**
+          path: UP.zip
+          archive: false
           if-no-files-found: error
 
   android:
@@ -503,6 +472,26 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;26.1.10909125'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Build Android core
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin ninja-build
+          src="$(go mod download -json github.com/xtls/xray-core@latest | jq -er .Dir)"
+          cp -r "$src" "$RUNNER_TEMP/xray-src"
+          chmod -R u+w "$RUNNER_TEMP/xray-src"
+          mkdir -p build-android android/assets "$RUNNER_TEMP/xray-src/upmobile"
+          cp "$src/LICENSE" android/assets/Xray-LICENSE
+          cp runtime/android.go "$RUNNER_TEMP/xray-src/upmobile/"
+          cd "$RUNNER_TEMP/xray-src"
+          export CGO_ENABLED=1 GOOS=android GOARCH=arm64
+          export CC="$ANDROID_HOME/ndk/26.1.10909125/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          go build -mod=readonly -trimpath -buildmode=c-shared -ldflags="-s -w -extldflags=-Wl,-soname,libxray.so" -o "$GITHUB_WORKSPACE/build-android/libxray.so" ./upmobile
 
       - name: Install Qt host tools
         uses: jurplel/install-qt-action@v4
@@ -570,14 +559,23 @@ jobs:
             find build-android -maxdepth 8 -type f | sort | tail -n 200
             exit 1
           fi
-          cp "$APK" android-artifact/Android.apk
-          sha256sum android-artifact/Android.apk > android-artifact/SHA256SUMS.txt
+          unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libxray.so'
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if "$tools/apksigner" verify "$APK"; then
+            cp "$APK" android-artifact/UP.apk
+          else
+            keytool -genkeypair -keystore "$RUNNER_TEMP/debug.jks" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 3072 -validity 365 -dname "CN=Android Debug"
+            "$tools/zipalign" -f -P 16 4 "$APK" aligned.apk
+            "$tools/apksigner" sign --ks "$RUNNER_TEMP/debug.jks" --ks-pass pass:android --out android-artifact/UP.apk aligned.apk
+          fi
+          "$tools/apksigner" verify android-artifact/UP.apk
+
 
       - name: Upload Android artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: Android
-          path: android-artifact/*
+          archive: false
+          path: android-artifact/UP.apk
           if-no-files-found: error
 
   release:
@@ -588,26 +586,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download portable package
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: UP.zip
-          path: release/linux
-      - name: Download Android APK
-        uses: actions/download-artifact@v4
+          skip-decompress: true
+      - uses: actions/download-artifact@v8
         with:
-          name: Android
-          path: release/android
-      - name: Publish release
+          name: UP.apk
+          skip-decompress: true
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test -d release/linux/UP
-          (cd release/linux && zip -qr UP.zip UP)
-          gh release create "${GITHUB_REF_NAME}" \
-            release/linux/UP.zip \
-            release/android/Android.apk \
-            release/android/SHA256SUMS.txt \
-            --title "UP ${GITHUB_REF_NAME}" \
-            --generate-notes
+          sha256sum UP.zip UP.apk > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" UP.zip UP.apk SHA256SUMS.txt --generate-notes

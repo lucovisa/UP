@@ -1,218 +1,206 @@
-#include "app/ApplicationController.hpp"
-
+#include "ApplicationController.hpp"
+#ifdef Q_OS_ANDROID
+#include "AndroidProxy.hpp"
+#include <QtConcurrent/QtConcurrentRun>
+#include <QFutureWatcher>
+extern "C" int UPFetch(const char*,char*,int);
+#endif
 #include "subscriptions/SubscriptionParser.hpp"
-
-#include <QFileInfo>
+#include <QCoreApplication>
+#ifndef Q_OS_ANDROID
+#include <QProcessEnvironment>
+#endif
+#include <QDir>
 #include <QNetworkReply>
-#include <QNetworkRequest>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QElapsedTimer>
+#include <QTcpSocket>
 #include <QUrl>
 
 namespace up::app {
+#ifndef Q_OS_ANDROID
+static QString dataDir(){ return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(".."); }
+static void prepare(QProcess& p){
+    auto env=QProcessEnvironment::systemEnvironment();
+    env.remove("LD_LIBRARY_PATH");
+    env.remove("UP_BUILD_TOKEN");
+    p.setProcessEnvironment(env);
+    p.setWorkingDirectory(dataDir());
+    p.setStandardErrorFile(QProcess::nullDevice());
+    p.setProgram("/usr/bin/python3");
+}
 
-ApplicationController::ApplicationController(QObject* parent)
-    : QObject(parent),
-      m_secretStore(up::security::SecretStore::create()) {
-    connect(&m_coreManager, &up::core::CoreManager::runningChanged, this, [this](bool running) {
-        if (!running) {
-            m_killSwitch.disable();
-        }
-        setStatus(running ? QStringLiteral("Подключено") : QStringLiteral("Отключено"));
-        emit connectedChanged();
+#endif
+ApplicationController::ApplicationController(QObject* parent):QObject(parent){
+#ifndef Q_OS_ANDROID
+    prepare(proxy);
+    prepare(updater);
+    watchdog.setSingleShot(true);
+    connect(&watchdog,&QTimer::timeout,this,[this]{ updater.kill(); });
+    connect(&proxy,&QProcess::readyReadStandardOutput,this,[this]{
+        if(proxy.readAllStandardOutput().trimmed()=="ready" && state=="starting") status("online");
     });
-
-    connect(&m_coreManager, &up::core::CoreManager::logLine, this, [this](const QString& line) {
-        appendLog(line);
+    connect(&proxy,&QProcess::finished,this,[this](int code,QProcess::ExitStatus){
+        status(state=="stopping" ? "idle" : code==3 ? "unsupported" : "failed");
     });
-
-    connect(&m_coreManager, &up::core::CoreManager::errorOccurred, this, [this](const QString& msg) {
-        appendLog(msg);
-        setStatus(QStringLiteral("Ошибка"));
+    connect(&proxy,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
+        if(e==QProcess::FailedToStart) status("failed");
     });
-
-    connect(&m_geoUpdater,
-            &up::subscriptions::GeoUpdater::assetUpdated,
-            this,
-            [this](const QString& name, bool ok, const QString& msg) {
-                appendLog(name + QStringLiteral(" ") + msg);
-                if (!ok) {
-                    setStatus(QStringLiteral("Ошибка обновления базы"));
-                }
-            });
-
-    connect(&m_pingService,
-            &up::network::PingService::resultReady,
-            this,
-            [this](const QString& id, int latencyMs, bool ok) {
-                m_serversModel.updateLatency(id, ok ? latencyMs : -1);
-            });
+    connect(&updater,&QProcess::finished,this,[this](int code,QProcess::ExitStatus result){
+        watchdog.stop();
+        updateState=code==0 && result==QProcess::NormalExit ?
+            QString::fromUtf8(updater.readAllStandardOutput()).trimmed() : QStringLiteral("updateError");
+        emit changed();
+    });
+    connect(&updater,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
+        if(e==QProcess::FailedToStart){ watchdog.stop(); updateState="updateError"; emit changed(); }
+    });
+#endif
 }
-
-bool ApplicationController::isConnected() const {
-    return m_coreManager.isRunning();
-}
-
-QString ApplicationController::statusText() const {
-    return m_statusText;
-}
-
-QString ApplicationController::runMode() const {
-    return m_runMode;
-}
-
-void ApplicationController::setRunMode(const QString& mode) {
-    if (m_runMode == mode) {
-        return;
+ApplicationController::~ApplicationController(){
+#ifdef Q_OS_ANDROID
+    UPStop();
+#else
+    if(proxy.state()!=QProcess::NotRunning){
+        proxy.closeWriteChannel();
+        proxy.waitForFinished(4000);
     }
-    m_runMode = mode;
-    emit runModeChanged();
+    if(updater.state()!=QProcess::NotRunning){updater.kill();updater.waitForFinished();}
+#endif
 }
-
-bool ApplicationController::localDns() const {
-    return m_localDns;
+void ApplicationController::checkCore(bool install){
+#ifndef Q_OS_ANDROID
+    if(updater.state()!=QProcess::NotRunning) return;
+    updateState="checking";
+    emit changed();
+    watchdog.start(120000);
+    updater.setArguments({"-I","-B","engine.py",install?"install":"check"});
+    updater.start();
+#endif
 }
-
-void ApplicationController::setLocalDns(bool enabled) {
-    if (m_localDns == enabled) {
-        return;
-    }
-    m_localDns = enabled;
-    emit localDnsChanged();
+void ApplicationController::forget(){
+    if(busy()||isConnected()) return;
+    ++generation;
+    model.setFromSubscription({});
+    status("idle");
 }
-
-QString ApplicationController::filterText() const {
-    return m_filterText;
-}
-
-void ApplicationController::setFilterText(const QString& text) {
-    if (m_filterText == text) {
-        return;
-    }
-    m_filterText = text;
-    emit filterTextChanged();
-}
-
-QString ApplicationController::logsText() const {
-    return m_logs.join(QLatin1Char('\n'));
-}
-
-up::ui::ServerListModel* ApplicationController::serversModel() {
-    return &m_serversModel;
-}
-
-up::core::RunMode ApplicationController::parseRunMode() const {
-    if (m_runMode == QStringLiteral("Прокси")) return up::core::RunMode::Proxy;
-    if (m_runMode == QStringLiteral("TUN")) return up::core::RunMode::Tun;
-    if (m_runMode == QStringLiteral("Xray TUN")) return up::core::RunMode::XrayTun;
-    if (m_runMode == QStringLiteral("tun2proxy")) return up::core::RunMode::Tun2Proxy;
-    return up::core::RunMode::SingBox;
-}
-
-up::core::CoreKind ApplicationController::activeCoreKind() const {
-    if (m_runMode == QStringLiteral("Xray TUN")) {
-        return up::core::CoreKind::Xray;
-    }
-    return up::core::CoreKind::SingBox;
-}
-
-void ApplicationController::appendLog(const QString& line) {
-    if (m_logs.size() >= 1000) {
-        m_logs.removeFirst();
-    }
-    m_logs.append(line);
-    emit logsTextChanged();
-}
-
-void ApplicationController::setStatus(const QString& text) {
-    if (m_statusText == text) {
-        return;
-    }
-    m_statusText = text;
-    emit statusTextChanged();
-}
-
-void ApplicationController::importSubscriptionPayload(const QString& rawPayload) {
-    up::subscriptions::SubscriptionDocument doc;
-    QString err;
-    if (!up::subscriptions::SubscriptionParser::parse(rawPayload.toUtf8(), &doc, &err)) {
-        appendLog(err);
-        return;
-    }
-    m_serversModel.setFromSubscription(doc);
-    appendLog(QStringLiteral("Загружено маршрутов ") + QString::number(doc.routes.size()));
-}
-
-void ApplicationController::fetchSubscription(const QString& url) {
-    QNetworkRequest req{QUrl(url)};
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
-
-    QNetworkReply* reply = m_network.get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+void ApplicationController::fetchSubscription(const QString& url){
+    if(busy()||isConnected()) return;
+    QUrl u(url.trimmed(),QUrl::StrictMode);
+    if(!u.isValid()||u.scheme()!="https"||u.host().isEmpty()||!u.userInfo().isEmpty()) return status("badUrl");
+    status("loading");
+#ifdef Q_OS_ANDROID
+    auto *watcher=new QFutureWatcher<QByteArray>(this);
+    connect(watcher,&QFutureWatcher<QByteArray>::finished,this,[this,watcher]{
+        watcher->deleteLater();
+        auto data=watcher->result();
+        if(data.isEmpty()) return status("networkError");
+        parseSubscription(data);
+    });
+    watcher->setFuture(QtConcurrent::run([address=u.toEncoded()]{
+        QByteArray data(4194304,Qt::Uninitialized);
+        data.resize(UPFetch(address.constData(),data.data(),4194304));
+        return data;
+    }));
+#else
+    QNetworkRequest req(u);
+    req.setTransferTimeout(15000);
+    req.setMaximumRedirectsAllowed(4);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::SameOriginRedirectPolicy);
+    req.setAttribute(QNetworkRequest::CookieSaveControlAttribute,QNetworkRequest::Manual);
+    auto *reply=network.get(req);
+    QTimer::singleShot(30000,reply,[reply]{ if(reply->isRunning()) reply->abort(); });
+    static constexpr int limit=4*1024*1024;
+    reply->setReadBufferSize(limit+1);
+    connect(reply,&QNetworkReply::readyRead,reply,[reply]{ if(reply->bytesAvailable()>limit) reply->abort(); });
+    connect(reply,&QNetworkReply::finished,this,[this,reply]{
         reply->deleteLater();
-        if (reply->error() != QNetworkReply::NoError) {
-            appendLog(reply->errorString());
-            return;
-        }
-        importSubscriptionPayload(QString::fromUtf8(reply->readAll()));
+        if(reply->error()!=QNetworkReply::NoError || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200 || reply->bytesAvailable()>limit) return status("networkError");
+        parseSubscription(reply->readAll());
     });
+#endif
 }
-
-void ApplicationController::connectConfigFile(const QString& configPath,
-                                              const QString& killSwitchIp) {
-    QString resolvedPath = configPath.trimmed();
-    if (resolvedPath.startsWith(QStringLiteral("file://"))) {
-        resolvedPath = QUrl(resolvedPath).toLocalFile();
-    }
-
-    const QFileInfo configInfo(resolvedPath);
-    if (resolvedPath.isEmpty() || !configInfo.exists() || !configInfo.isFile()) {
-        appendLog(QStringLiteral("Файл конфигурации не найден"));
-        setStatus(QStringLiteral("Конфиг не найден"));
-        return;
-    }
-
-    const up::core::RunMode mode = parseRunMode();
-    if (mode != up::core::RunMode::Proxy) {
-        QString ksErr;
-        if (!m_killSwitch.enable(QStringLiteral("tun0"), killSwitchIp, &ksErr)) {
-            appendLog(ksErr);
-            return;
+void ApplicationController::parseSubscription(const QByteArray& payload){
+        subscriptions::SubscriptionDocument doc;
+        if(!subscriptions::SubscriptionParser::parse(payload,&doc,nullptr)) return status("empty");
+        subscriptions::SubscriptionDocument valid;
+        for(auto route:doc.routes){
+            auto raw=route.rawUriOrJson;
+            auto scheme=raw.section("://",0,0).toLower();
+            if(scheme!="vmess" && scheme!="trojan" && scheme!="vless") continue;
+            QUrl link(raw);
+            if(scheme=="vmess"){
+                auto obj=QJsonDocument::fromJson(QByteArray::fromBase64(raw.mid(8).section('#',0,0).toUtf8(),QByteArray::Base64UrlEncoding)).object();
+                if(obj.isEmpty()) obj=QJsonDocument::fromJson(QByteArray::fromBase64(raw.mid(8).toUtf8())).object();
+                if(obj.value("add").toString().isEmpty()) continue;
+                route.title=obj.value("ps").toString();
+            } else if(!link.isValid() || link.host().isEmpty() || link.port()<1 || link.userName().isEmpty()) continue;
+            if(route.title.isEmpty()) route.title=scheme.toUpper()+" "+QString::number(valid.routes.size()+1);
+            route.title=QUrl::fromPercentEncoding(route.title.left(256).toUtf8()).simplified();
+            route.transportHint=scheme.toUpper();
+            route.id=QString::number(valid.routes.size()+1);
+            valid.routes.append(route);
+            if(valid.routes.size()==3000) break;
         }
+        if(valid.routes.isEmpty()) return status("empty");
+        ++generation;
+        model.setFromSubscription(valid);
+        status("idle");
+        emit loaded();
+}
+void ApplicationController::probe(int row){
+    auto raw=model.rawAt(row);
+    QUrl url(raw);
+    QString host=url.host();
+    int port=url.port();
+    if(url.scheme()=="vmess"){
+        auto b=raw.mid(8).section('#',0,0).toUtf8().replace('-','+').replace('_','/');
+        auto obj=QJsonDocument::fromJson(QByteArray::fromBase64(b)).object();
+        host=obj.value("add").toString();
+        port=obj.value("port").toVariant().toInt();
     }
-
-    if (!m_coreManager.startWithConfig(activeCoreKind(), mode, configInfo.absoluteFilePath())) {
-        m_killSwitch.disable();
-    }
+    if(host.isEmpty()||port<1||port>65535) return;
+    auto *socket=new QTcpSocket(this);
+    QElapsedTimer clock;
+    clock.start();
+    auto done=[this,socket,clock,row,epoch=generation](bool ok){
+        if(socket->property("done").toBool()) return;
+        socket->setProperty("done",true);
+        if(epoch==generation) model.updateLatency(QString::number(row+1),ok?int(clock.elapsed()):-2);
+        socket->abort();
+        socket->deleteLater();
+    };
+    connect(socket,&QTcpSocket::connected,socket,[done]{done(true);});
+    connect(socket,&QTcpSocket::errorOccurred,socket,[done]{done(false);});
+    QTimer::singleShot(4000,socket,[done]{done(false);});
+    socket->connectToHost(host,quint16(port));
 }
-
-void ApplicationController::disconnectCore() {
-    m_coreManager.stop();
-    m_killSwitch.disable();
+void ApplicationController::startServer(int row,int port){
+#ifdef Q_OS_ANDROID
+    if(busy()||isConnected()) return;
+    auto config=androidConfig(model.rawAt(row),port);
+    if(config.isEmpty()) return status("unsupported");
+    status("starting");
+    status(UPStart(config.constData()) ? "online" : "failed");
+#else
+    if(busy()||isConnected()||proxy.state()!=QProcess::NotRunning) return;
+    auto raw=model.rawAt(row);
+    if(raw.isEmpty()||port<1024||port>65535) return status("failed");
+    status("starting");
+    proxy.setArguments({"-I","-B","engine.py","serve"});
+    proxy.start();
+    proxy.write(QJsonDocument(QJsonObject{{"uri",raw},{"port",port}}).toJson(QJsonDocument::Compact)+'\n');
+#endif
 }
-
-void ApplicationController::pingAll(const QString& host, int port) {
-    QVector<up::network::PingTarget> targets;
-    const auto list = m_serversModel.items();
-    targets.reserve(list.size());
-    for (const auto& item : list) {
-        targets.append({item.id, host, static_cast<quint16>(port)});
-    }
-    m_pingService.probeAll(targets);
+void ApplicationController::disconnectCore(){
+    if(!isConnected()) return;
+    status("stopping");
+#ifdef Q_OS_ANDROID
+    UPStop();
+    status("idle");
+#else
+    proxy.closeWriteChannel();
+#endif
 }
-
-void ApplicationController::updateCoreBinary(const QString& coreName,
-                                             const QString& url,
-                                             const QString& expectedSha256) {
-    const auto kind = (coreName.toLower() == QStringLiteral("xray"))
-                          ? up::core::CoreKind::Xray
-                          : up::core::CoreKind::SingBox;
-    m_coreManager.downloadBinaryFromGitHub(kind, url, expectedSha256);
-}
-
-void ApplicationController::updateGeoAsset(const QString& fileName,
-                                           const QString& url,
-                                           const QString& expectedSha256) {
-    m_geoUpdater.updateAsset(fileName, url, expectedSha256);
-}
-
 }
