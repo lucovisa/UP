@@ -9,7 +9,7 @@
   "search": "Buscar un servidor",
   "none": "Sin servidores",
   "nothing": "Sin resultados",
-  "hint": "Pega el enlace HTTPS de tu proveedor.",
+  "hint": "Pega una suscripción HTTPS o un enlace de servidor. El servidor individual solo se conserva durante esta sesión.",
   "remember": "Guardar enlace local sin cifrar",
   "clear": "Olvidar suscripción",
   "idle": "Desconectado",
@@ -23,7 +23,7 @@
   "probe": "Probar ping",
   "failed": "Comprueba Xray y el puerto.",
   "unsupported": "Comprueba el perfil, TLS y el puerto.",
-  "badUrl": "Introduce un enlace HTTPS válido.",
+  "badUrl": "Introduce una suscripción HTTPS o un enlace de servidor.",
   "networkError": "Error al descargar la suscripción.",
   "empty": "Sin perfiles compatibles.",
   "scope": "Solo para aplicaciones configuradas.",
@@ -86,7 +86,7 @@
   "configuration": "Añadir configuración",
   "type": "Tipo",
   "subName": "Nombre de la suscripción",
-  "subUrl": "URL de la suscripción",
+  "subUrl": "Suscripción o enlace de servidor",
   "hideDetails": "Ocultar detalles",
   "hideHint": "Mostrar solo los nombres",
   "mask": "Ocultar URL",
@@ -125,5 +125,10 @@
   "coreVersion": "Versión de Xray",
   "tunVersion": "Versión de TUN",
   "device": "Dispositivo",
-  "licenses": "Licencias externas"
+  "licenses": "Licencias externas",
+  "motion": "Animaciones",
+  "kernel": "Núcleo del sistema",
+  "arch": "Arquitectura",
+  "audit": "Privacidad",
+  "auditNote": "Revisión local de ajustes. No se comprueban la IP externa, las fugas de DNS ni las rutas. UP no bloquea el tráfico directo al desconectarse."
 }

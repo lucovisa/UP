@@ -11,7 +11,11 @@ ScrollView {
     contentWidth:availableWidth
     contentHeight:form.implicitHeight+app.gutter*2
     clip:true
-    onCategoryChanged:contentItem.contentY=0
+    onCategoryChanged:{
+        contentItem.contentY=0
+        if(visible && app.opts.motion)slide.restart()
+    }
+    NumberAnimation {id:slide;target:form;property:"opacity";from:.45;to:1;duration:155;easing.type:Easing.OutQuad}
     component Section:Word {
         Layout.fillWidth:true
         Layout.topMargin:15
@@ -77,6 +81,7 @@ ScrollView {
             Section {text:page.app.t("advanced")}
             RowOption {visible:!app.mobile;label:app.t("updates");onInvoked:page.category="updates"}
             RowOption {label:app.t("subscription");onInvoked:page.category="subscription"}
+            RowOption {label:app.t("audit");onInvoked:page.category="audit"}
             RowOption {label:app.t("ping");onInvoked:page.category="diagnostics"}
             Section {text:page.app.t("other")}
             RowOption {label:app.t("logs");onInvoked:app.tab=4}
@@ -91,6 +96,7 @@ ScrollView {
             Layout.fillWidth:true
             spacing:0
             Section {text:page.app.t(page.app.dark?"dark":"light")+"   /   "+page.app.dict.name}
+            Toggle {key:"motion"}
             Toggle {key:"dense"}
             Toggle {key:"showProtocol"}
             Toggle {key:"sortNames"}
@@ -123,14 +129,14 @@ ScrollView {
             visible:["applications","inbound","schemes","faq"].includes(page.category)
             Layout.fillWidth:true
             spacing:0
-            Section {text:"SOCKS5"}
-            RowOption {label:app.t("proxy");kind:"text";value:"127.0.0.1:"+app.opts.port}
+            Section {text:page.app.t("inbound")}
+            RowOption {label:"SOCKS5";kind:"text";value:"127.0.0.1:"+app.opts.port}
             RowOption {visible:page.category==="inbound";key:"port";label:app.t("port");kind:"number";low:1024;enabled:!app.locked}
             Toggle {visible:page.category==="inbound"&&!app.mobile;key:"udp";enabled:!app.locked}
             Note {text:page.app.t("scope")}
             Note {text:page.app.t("privacy")}
             Section {visible:page.category==="faq"||page.category==="schemes";text:page.app.t("schemes")}
-            Note {visible:page.category==="faq"||page.category==="schemes";text:"HTTPS   /   VLESS   ·   Trojan   ·   VMess\nTCP   ·   WS   ·   gRPC\nTLS   ·   Reality"}
+            Note {visible:page.category==="faq"||page.category==="schemes";text:"VLESS   ·   Trojan   ·   VMess   ·   Shadowsocks\nTCP   ·   WS   ·   gRPC   ·   XHTTP\nTLS   ·   Reality   ·   AEAD\nHTTPS   ·   Base64   ·   JSON"+(page.app.mobile?"":"   ·   Clash YAML")}
             Note {visible:page.category==="faq";text:page.app.t("hint")+"\n\n"+page.app.t("tunNote")+"\n\n"+page.app.t("probeHint")}
         }
         ColumnLayout {
@@ -141,8 +147,22 @@ ScrollView {
             RowOption {label:app.t(app.activeUrl?"edit":"add");enabled:!app.locked;onInvoked:app.openLink()}
             Toggle {key:"onLaunch";enabled:!!app.prefs.subscriptionUrl}
             RowOption {label:app.t("hours");kind:"number";key:"hours";high:8760}
-            RowOption {label:app.t("clear");warning:true;enabled:!!app.activeUrl&&!app.locked;onInvoked:app.forget()}
+            RowOption {label:app.t("clear");warning:true;enabled:(app.hasNodes||!!app.activeUrl)&&!app.locked;onInvoked:app.forget()}
             Note {text:page.app.t("storageNote")+" "+page.app.t("refreshNote")}
+        }
+        ColumnLayout {
+            visible:page.category==="audit"
+            spacing:0
+            Layout.fillWidth:true
+            Section {text:page.app.t("mode")}
+            RowOption {kind:"text";label:app.modeLabel;value:app.t(app.api.state);hint:app.t(app.mode==="proxy"?"scope":"tunNote")}
+            RowOption {kind:"text";label:app.t("inbound");value:"127.0.0.1:"+app.opts.port;hint:app.t("privacy")}
+            RowOption {kind:"text";visible:app.mode!=="proxy";label:app.t("localDns");value:app.t(app.opts.localDns?"on":"off");hint:app.t("dnsHint");warning:app.opts.localDns}
+            Section {text:page.app.t("advanced")}
+            RowOption {kind:"text";label:app.t("save");hint:app.t("remember");value:app.t(app.prefs.subscriptionUrl?"on":"off");warning:!!app.prefs.subscriptionUrl}
+            RowOption {kind:"text";label:app.t("autoProbe");hint:app.t("probeHint");value:app.t(app.opts.showLatency&&app.opts.autoProbe?"on":"off");warning:app.opts.showLatency&&app.opts.autoProbe}
+            RowOption {kind:"text";visible:!app.mobile;label:app.t("updates");value:app.t(app.opts.days>0?"on":"off")}
+            Note {text:page.app.t("auditNote")}
         }
         ColumnLayout {
             visible:page.category==="diagnostics"
@@ -163,7 +183,7 @@ ScrollView {
             RowOption {label:app.t("days");kind:"number";key:"days";high:2147483647}
             Toggle {key:"install"}
             Toggle {key:"notify"}
-            RowOption {label:app.t(app.api.updateState==="available"?"apply":"check");enabled:!app.updating;onInvoked:app.api.checkCore(app.api.updateState==="available")}
+            RowOption {label:app.t(app.api.updateState==="available"?"apply":"check");enabled:!app.updating&&!app.locked;onInvoked:app.api.checkCore(app.api.updateState==="available")}
             Note {text:page.app.t(page.app.api.updateState)}
         }
     }

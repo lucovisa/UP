@@ -43,6 +43,7 @@ ApplicationWindow {
         property bool udp:false
         property bool mux:false
         property int ip:0
+        property bool motion:true
         property bool dense:false
         property bool showProtocol:true
         property bool sortNames:false
@@ -83,7 +84,7 @@ ApplicationWindow {
     readonly property bool locked:api.connected||api.busy
     readonly property bool updating:["checking","downloading"].includes(api.updateState)
     readonly property string mode:mobile||!["xray","sing","tun2proxy"].includes(options.mode)?"proxy":options.mode
-    readonly property string modeLabel:mode==="proxy"?t("proxy")+"   /   SOCKS5": "TUN  -  "+modeName(mode)
+    readonly property string modeLabel:mode==="proxy"?t("proxy"): "TUN  -  "+modeName(mode)
     function modeName(key){return ({"proxy":t("proxy"),"tun":"TUN","xray":"Xray TUN","sing":"Sing-box","tun2proxy":"tun2proxy"})[key]}
     function hasHelper(key){return api.updateState!=="downloading" && api.available(key)}
     readonly property bool ready:mode==="proxy"||mode==="xray"||hasHelper(mode)
@@ -111,9 +112,11 @@ ApplicationWindow {
     property string lastState:""
     property string licenseText:upLicense
     property string device:upDevice
+    readonly property string kernelInfo:upKernel
+    readonly property string architecture:upArch
     readonly property string notice:{
         if(!["idle","online"].includes(api.state))return t(api.state)
-        if(opts.notify && ["available","updated"].includes(api.updateState))return t(api.updateState)
+        if(opts.notify && ["available","updated","updateError"].includes(api.updateState))return t(api.updateState)
         if(!ready)return t("missing")
         if(mode!=="proxy" && !api.connected)return t("tunNote")
         return ""
@@ -147,7 +150,7 @@ ApplicationWindow {
         if(locked || updating)return
         forget()
         prefs.theme="auto";prefs.language="auto";prefs.sync()
-        const defaults={port:10808,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,mux:false,ip:0,dense:false,showProtocol:true,sortNames:false,hideHost:false,onLaunch:false,hours:0,showLatency:true,autoProbe:false,timeout:4}
+        const defaults={port:10808,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,mux:false,ip:0,motion:true,dense:false,showProtocol:true,sortNames:false,hideHost:false,onLaunch:false,hours:0,showLatency:true,autoProbe:false,timeout:4}
         for(let key in defaults)options[key]=defaults[key]
         options.sync()
         events=[];samples=[];totals=[];rates=[];started=0;seconds=0
@@ -179,7 +182,7 @@ ApplicationWindow {
         pending=url.trim()
         pendingName=aliasName.trim()
         pendingHidden=hidden
-        remember=save
+        remember=save && /^https:\/\//i.test(pending)
         userLoad=manual
         api.fetchSubscription(pending)
     }
@@ -206,7 +209,7 @@ ApplicationWindow {
     function schedule(){
         const now=Date.now()
         if(!locked && !form.visible && activeUrl && options.hours>0 && now-lastFetch>=options.hours*3600000)refresh()
-        if(!mobile && options.days>0 && !updating &&
+        if(!mobile && !locked && options.days>0 && !updating &&
            (options.lastCheck>now || now-options.lastCheck>=86400000*options.days) &&
            (options.lastAttempt>now || now-options.lastAttempt>=3600000)){
             options.lastAttempt=now
@@ -232,6 +235,7 @@ ApplicationWindow {
         }
         function onChanged(){
             const s=win.api.state
+            if(["badUrl","empty","networkError","failed"].includes(s))win.pending=""
             if(s!==win.lastState){
                 win.lastState=s
                 win.note(["loading","badUrl","networkError","empty"].includes(s)?"subscription":win.mode==="proxy"?"core":"tunnel",s)
@@ -249,7 +253,7 @@ ApplicationWindow {
             }
         }
         function onLoaded(){
-            win.activeUrl=win.pending
+            win.activeUrl=/^https:\/\//i.test(win.pending)?win.pending:""
             win.hasNodes=true
             win.name=win.pendingName
             win.hideDetails=win.pendingHidden
@@ -257,13 +261,18 @@ ApplicationWindow {
             appearance.subscriptionName=win.remember?win.name:""
             appearance.conceal=win.remember&&win.hideDetails
             appearance.sync()
+            win.pending=""
             win.resetServer()
             win.note("subscription","loaded")
             if(win.userLoad||win.tab<2)win.tab=1
             form.dismiss()
         }
     }
-    onTabChanged:if(tab===5 && api)api.readVersions()
+    onTabChanged:{
+        if(tab===5 && api)api.readVersions()
+        if(options.motion && visible)reveal.restart()
+    }
+    NumberAnimation {id:reveal;target:body;property:"opacity";from:0.44;to:1;duration:165;easing.type:Easing.OutCubic}
     Shortcut {sequence:"Ctrl+R";enabled:win.tab===4 && !form.visible;onActivated:activity.report()}
     Shortcut {sequence:"Escape";onActivated:{if(form.visible)form.dismiss();else win.tab=1}}
     Rectangle {
@@ -272,6 +281,7 @@ ApplicationWindow {
         color:win.bg
         SideBar {id:rail;app:win;height:parent.height;enabled:!form.visible}
         Item {
+            id:body
             enabled:!form.visible
             x:rail.width
             width:parent.width-x

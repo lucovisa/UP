@@ -77,6 +77,30 @@ def spawn(stack,argv,fds=()):
     return child
 
 
+def handshake(child,address,cancellable=False):
+    deadline=time.monotonic()+6
+    while time.monotonic()<deadline and child.poll() is None:
+        if cancellable and select.select([sys.stdin],[],[],0)[0]:
+            return False
+        try:
+            with socket.create_connection(address,.25) as client:
+                client.sendall(b'\x05\x01\x00')
+                if client.recv(2,socket.MSG_WAITALL)==b'\x05\x00':
+                    return child.poll() is None
+        except OSError:
+            pass
+        time.sleep(.05)
+    return False
+
+
+def check_startup(candidate,config,config_file):
+    with ExitStack() as stack:
+        path,fd=stack.enter_context(config_file(config,candidate.parent))
+        child=spawn(stack,[candidate,'run','-c',path],(fd,))
+        if not handshake(child,('127.0.0.1',config['inbounds'][0]['port'])):
+            raise ValueError('Core did not answer on loopback')
+
+
 def run(request,core,config,config_file):
     mode = request.get('mode','proxy')
     address = ('127.0.0.1',request['port'])
@@ -91,18 +115,7 @@ def run(request,core,config,config_file):
     with ExitStack() as stack:
         path,fd = stack.enter_context(config_file(config,core.parent))
         primary = spawn(stack,[core,'run','-c',path],(fd,))
-        for _ in range(100):
-            if primary.poll() is not None:
-                return 4
-            try:
-                with socket.create_connection(address,.25) as client:
-                    client.sendall(b'\x05\x01\x00')
-                    if client.recv(2)==b'\x05\x00':
-                        break
-            except OSError:
-                pass
-            time.sleep(.05)
-        else:
+        if not handshake(primary,address,cancellable=True):
             return 4
         bridge = primary
         if mode in ('sing','tun2proxy'):
@@ -118,6 +131,8 @@ def run(request,core,config,config_file):
                                       '--dns','direct' if local else 'virtual'])
         if mode!='proxy':
             for _ in range(60):
+                if select.select([sys.stdin],[],[],0)[0]:
+                    return 0
                 if bridge.poll() is not None:
                     return 5
                 if attached(bridge.pid):

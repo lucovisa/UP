@@ -115,7 +115,10 @@ Item {
                 Info {label:app.t("coreVersion");value:app.versions.xray||"—"}
                 Info {label:app.t("tunVersion");visible:!app.mobile;value:"Sing-box  "+(app.versions["sing-box"]||"—")+"    tun2proxy  "+(app.versions["tun2proxy-bin"]||"—");color:app.layer}
                 Info {label:app.t("device");value:app.device}
+                Info {label:app.t("kernel");value:app.kernelInfo;color:app.layer}
+                Info {label:app.t("arch");value:app.architecture}
                 Info {label:app.t("mode");value:app.modeLabel;color:app.layer}
+                OptionRow {app:page.app;label:app.t("audit");onInvoked:app.openSettings("audit")}
                 OptionRow {app:page.app;label:app.t("licenses");onInvoked:page.license=true}
                 Word {Layout.fillWidth:true;Layout.topMargin:12;wrapMode:Text.Wrap;text:page.app.t("privacy");color:page.app.sub}
             }

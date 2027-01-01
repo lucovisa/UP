@@ -22,6 +22,7 @@ extern "C" int UPFetch(const char*,char*,int);
 #include <QUrlQuery>
 #include <QRegularExpression>
 #include <QFile>
+#include <QSet>
 
 namespace up::app {
 #ifndef Q_OS_ANDROID
@@ -49,7 +50,9 @@ ApplicationController::ApplicationController(QObject* parent):QObject(parent){
     watchdog.setSingleShot(true);
     connect(&watchdog,&QTimer::timeout,this,[this]{ updater.kill(); });
     connect(&proxy,&QProcess::readyReadStandardOutput,this,[this]{
-        if(proxy.readAllStandardOutput().trimmed()=="ready" && state=="starting") status("online");
+        while(proxy.canReadLine()){
+            if(proxy.readLine().trimmed()=="ready" && state=="starting")status("online");
+        }
     });
     connect(&proxy,&QProcess::finished,this,[this](int code,QProcess::ExitStatus){
         status(state=="stopping" ? "idle" : code==5 ? "tunError" : code==6 ? "missing" : code==3 ? "unsupported" : "failed");
@@ -122,6 +125,11 @@ void ApplicationController::forget(){
 void ApplicationController::fetchSubscription(const QString& url){
     if(busy()||isConnected()) return;
     QUrl u(url.trimmed(),QUrl::StrictMode);
+    if(url.size()>16384)return status("badUrl");
+    if(QStringList{"ss","vmess","vless","trojan"}.contains(url.trimmed().section("://",0,0).toLower())){
+        status("loading");
+        return parseSubscription(url.trimmed().toUtf8());
+    }
     if(!u.isValid()||u.scheme()!="https"||u.host().isEmpty()||!u.userInfo().isEmpty()) return status("badUrl");
     status("loading");
 #ifdef Q_OS_ANDROID
@@ -139,6 +147,9 @@ void ApplicationController::fetchSubscription(const QString& url){
     }));
 #else
     QNetworkRequest req(u);
+    req.setAttribute(QNetworkRequest::CookieLoadControlAttribute,QNetworkRequest::Manual);
+    req.setAttribute(QNetworkRequest::AuthenticationReuseAttribute,QNetworkRequest::Manual);
+    req.setAttribute(QNetworkRequest::CacheSaveControlAttribute,false);
     req.setTransferTimeout(15000);
     req.setMaximumRedirectsAllowed(4);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::SameOriginRedirectPolicy);
@@ -151,7 +162,29 @@ void ApplicationController::fetchSubscription(const QString& url){
     connect(reply,&QNetworkReply::finished,this,[this,reply]{
         reply->deleteLater();
         if(reply->error()!=QNetworkReply::NoError || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200 || reply->bytesAvailable()>limit) return status("networkError");
-        parseSubscription(reply->readAll());
+        auto data=reply->readAll();
+        auto trimmed=data.trimmed();
+        if(!trimmed.startsWith('{') && !trimmed.startsWith('[') &&
+           (trimmed.startsWith("proxies:") || trimmed.contains("\nproxies:"))){
+            auto *worker=new QProcess(this);
+            prepare(*worker);
+            worker->setArguments({"-I","-B","clash.py"});
+            connect(worker,&QProcess::finished,this,[this,worker](int code,QProcess::ExitStatus exit){
+                worker->deleteLater();
+                auto output=worker->readAllStandardOutput();
+                if(code!=0||exit!=QProcess::NormalExit||!output.startsWith('{'))return status("empty");
+                parseSubscription(output);
+            });
+            connect(worker,&QProcess::errorOccurred,this,[this,worker](QProcess::ProcessError e){
+                if(e==QProcess::FailedToStart){worker->deleteLater();status("failed");}
+            });
+            QTimer::singleShot(9000,worker,&QProcess::kill);
+            worker->start();
+            worker->write(data);
+            worker->closeWriteChannel();
+            return;
+        }
+        parseSubscription(data);
     });
 #endif
 }
@@ -163,23 +196,45 @@ void ApplicationController::parseSubscription(const QByteArray& payload){
             auto raw=route.rawUriOrJson;
             if(raw.size()>16384) continue;
             auto scheme=raw.section("://",0,0).toLower();
-            if(scheme!="vmess" && scheme!="trojan" && scheme!="vless") continue;
+            if(scheme!="ss" && scheme!="vmess" && scheme!="trojan" && scheme!="vless") continue;
             QUrl link(raw);
             const QUrlQuery query(link);
             QString net=query.queryItemValue("type"),tls=query.queryItemValue("security");
+            if(scheme!="vmess"){
+                QSet<QString> keys;
+                bool invalid=false;
+                for(const auto& item:query.queryItems(QUrl::FullyDecoded)){
+                    const auto key=item.first.toLower();
+                    if(keys.contains(key) || key=="extra" || key.startsWith("pinsha") ||
+                       ((key=="allowinsecure" || key=="insecure" || key=="skip-cert-verify") &&
+                        item.second!="0" && item.second.toLower()!="false"))invalid=true;
+                    keys.insert(key);
+                }
+                if(invalid)continue;
+            }
             if(scheme=="trojan" && tls.isEmpty()) tls="tls";
+            if(scheme=="ss"){
+                if(link.password().isEmpty())continue;
+                tls="aead";
+            }
             if(scheme=="vmess"){
-                auto obj=QJsonDocument::fromJson(QByteArray::fromBase64(raw.mid(8).section('#',0,0).toUtf8(),QByteArray::Base64UrlEncoding)).object();
-                if(obj.isEmpty()) obj=QJsonDocument::fromJson(QByteArray::fromBase64(raw.mid(8).toUtf8())).object();
-                if(obj.value("add").toString().isEmpty()) continue;
-                route.title=obj.value("ps").toString();
+                auto encoded=raw.mid(8).section('#',0,0).toUtf8().replace('-','+').replace('_','/');
+                auto obj=QJsonDocument::fromJson(QByteArray::fromBase64(encoded,QByteArray::AbortOnBase64DecodingErrors)).object();
+                const int port=obj.value("port").toVariant().toInt();
+                if(obj.value("add").toString().isEmpty() || obj.value("id").toString().isEmpty() || port<1 || port>65535)continue;
+                if(obj.value("allowInsecure").toVariant().toBool() || obj.value("insecure").toVariant().toBool())continue;
+                if(!obj.value("ps").toString().isEmpty())route.title=obj.value("ps").toString();
                 net=obj.value("net").toString();
                 tls=obj.value("tls").toString();
             } else if(!link.isValid() || link.host().isEmpty() || link.port()<1 || link.userName().isEmpty()) continue;
+            if(scheme!="ss" && (tls=="aead" || (tls=="reality" && query.queryItemValue("pbk").isEmpty())))continue;
+            if(scheme!="ss" && scheme!="vmess" && !link.password().isEmpty())continue;
+            if(scheme!="vmess" && scheme!="ss" && query.queryItemValue("encryption")!="" && query.queryItemValue("encryption")!="none")continue;
             if(route.title.isEmpty()) route.title=scheme.toUpper()+" "+QString::number(valid.routes.size()+1);
             route.title=QUrl::fromPercentEncoding(route.title.left(256).toUtf8()).simplified();
+            route.title.remove(QRegularExpression(QStringLiteral("[\\p{Cc}\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}]")));
             if(net.isEmpty()) net="tcp";
-            if(!QStringList{"tcp","raw","ws","grpc"}.contains(net) || (tls!="tls" && tls!="reality")) continue;
+            if(!QStringList{"tcp","raw","ws","grpc","xhttp"}.contains(net) || (tls!="tls" && tls!="reality" && tls!="aead")) continue;
             route.transportHint=(scheme+" / "+net+" / "+tls).toUpper();
             route.id=QString::number(valid.routes.size()+1);
             valid.routes.append(route);
@@ -237,7 +292,9 @@ void ApplicationController::startServer(int row,int port,const QString& mode,con
     auto config=androidConfig(model.rawAt(row),port);
     if(config.isEmpty()) return status("unsupported");
     status("starting");
-    status(UPStart(config.constData()) ? "online" : "failed");
+    const auto compact=flatAndroidConfig(config);
+    const bool running=(!compact.isEmpty() && UPStart(compact.constData())) || UPStart(config.constData());
+    status(running ? "online" : "failed");
 #else
     if(proxy.state()!=QProcess::NotRunning) return;
     auto raw=model.rawAt(row);

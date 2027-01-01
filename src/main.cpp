@@ -105,7 +105,7 @@ int main(int argc, char* argv[])
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("UP"));
-    app.setApplicationVersion(QStringLiteral("0.3.0"));
+    app.setApplicationVersion(QStringLiteral("0.4.0"));
     app.setOrganizationName(QStringLiteral("UP"));
     app.setApplicationDisplayName(QStringLiteral("UP"));
     QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -158,7 +158,16 @@ int main(int argc, char* argv[])
     QFile license(":/LICENSES/Xray-core-MPL-2.0.txt");
     if(!license.open(QIODevice::ReadOnly)) return 4;
     engine.rootContext()->setContextProperty("upLicense",QString::fromUtf8(license.readAll()));
-    engine.rootContext()->setContextProperty("upDevice",QSysInfo::prettyProductName()+" "+QSysInfo::currentCpuArchitecture());
+#ifdef Q_OS_ANDROID
+    const auto systemName=QStringLiteral("Android");
+#else
+    const auto systemName=QStringLiteral("Linux");
+#endif
+    const auto os=QSysInfo::prettyProductName();
+    const auto device=os.contains(systemName,Qt::CaseInsensitive)?os:systemName+"  "+os;
+    engine.rootContext()->setContextProperty("upDevice",device);
+    engine.rootContext()->setContextProperty("upKernel",QSysInfo::kernelType()+" "+QSysInfo::kernelVersion());
+    engine.rootContext()->setContextProperty("upArch",QSysInfo::currentCpuArchitecture());
     engine.rootContext()->setContextProperty("translations",catalogs);
     engine.rootContext()->setContextProperty("systemLanguageName",QLocale::system().name());
     engine.rootContext()->setContextProperty("platformHints",app.styleHints());

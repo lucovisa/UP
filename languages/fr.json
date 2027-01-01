@@ -9,7 +9,7 @@
   "search": "Saisir une recherche",
   "none": "Aucun serveur",
   "nothing": "Aucun résultat",
-  "hint": "Collez le lien HTTPS du fournisseur.",
+  "hint": "Collez un abonnement HTTPS ou le lien d’un serveur. Ce dernier reste en mémoire pour cette session uniquement.",
   "remember": "Enregistrer le lien en clair",
   "clear": "Oublier l’abonnement",
   "idle": "Déconnecté",
@@ -23,7 +23,7 @@
   "probe": "Tester le ping",
   "failed": "Vérifiez Xray et le port.",
   "unsupported": "Vérifiez le profil, TLS et le port.",
-  "badUrl": "Lien HTTPS non valide.",
+  "badUrl": "Saisissez un abonnement HTTPS ou un lien de serveur.",
   "networkError": "Échec du téléchargement.",
   "empty": "Aucun profil compatible.",
   "scope": "Uniquement pour les applis configurées.",
@@ -86,7 +86,7 @@
   "configuration": "Ajouter une configuration",
   "type": "Type",
   "subName": "Nom de l’abonnement",
-  "subUrl": "URL de l’abonnement",
+  "subUrl": "Abonnement ou lien du serveur",
   "hideDetails": "Masquer les détails",
   "hideHint": "Afficher seulement les noms",
   "mask": "Masquer l’URL",
@@ -125,5 +125,10 @@
   "coreVersion": "Version Xray",
   "tunVersion": "Version TUN",
   "device": "Appareil",
-  "licenses": "Licences tierces"
+  "licenses": "Licences tierces",
+  "motion": "Animations",
+  "kernel": "Noyau du système",
+  "arch": "Architecture",
+  "audit": "Confidentialité",
+  "auditNote": "Vérification locale des paramètres. IP externe, fuites DNS et routage non testés. UP ne bloque pas le trafic direct à la déconnexion."
 }

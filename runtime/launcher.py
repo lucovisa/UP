@@ -1,4 +1,4 @@
-import os,sys
+import os,sys,stat
 from pathlib import Path
 os.umask(0o077)
 data=Path(__file__).resolve().parent
@@ -16,21 +16,30 @@ def prepare_desktop():
         raise ValueError('Invalid icon')
     icon=data/'up.ico'
     descriptor=struct.pack('<HHHBBBBHHII',0,1,1,0,0,0,0,1,32,len(png),22)
-    with tempfile.NamedTemporaryFile(dir=data,delete=False) as out:
-        out.write(descriptor+png)
-    os.replace(out.name,icon)
+    if icon.is_symlink() or not icon.is_file() or icon.stat().st_size!=len(descriptor)+len(png) or icon.read_bytes()!=descriptor+png:
+        with tempfile.NamedTemporaryFile(dir=data,delete=False) as out:
+            out.write(descriptor+png)
+        os.replace(out.name,icon)
     path=str(icon).replace('\\','\\\\').replace('\n','\\n').replace('\r','\\r')
-    changed=re.sub('^Icon=.*$',lambda m:'Icon='+path,desktop.read_text(),flags=re.M)
+    original=desktop.read_text(encoding='utf-8')
+    changed=re.sub('^Icon=.*$',lambda m:'Icon='+path,original,flags=re.M)
+    if changed==original:
+        return
     with tempfile.NamedTemporaryFile(dir=root,delete=False) as out:
         out.write(changed.encode())
-    os.chmod(out.name,0o755)
+    os.chmod(out.name,stat.S_IMODE(desktop.stat().st_mode)&0o755)
     os.replace(out.name,desktop)
 
 if sys.argv[1:]==['--prepare-desktop']:
     prepare_desktop()
     sys.exit(0)
 
-cache=root/'cache' 
+try:
+    prepare_desktop()
+except (OSError,ValueError):
+    print('UP desktop icon unavailable',file=sys.stderr)
+
+cache=root/'cache'
 for d in [cache,data/'config',data/'store',data/'state',data/'tmp',data/'home']:
     if d.is_symlink() or d.resolve().parent not in (root,data):
         sys.exit(2)

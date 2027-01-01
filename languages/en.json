@@ -9,7 +9,7 @@
   "search": "Enter text to search",
   "none": "No servers yet",
   "nothing": "No matches",
-  "hint": "Paste the HTTPS link from your provider.",
+  "hint": "Paste an HTTPS subscription or a single server link. Single links are kept for this session only.",
   "remember": "Save link locally in plain text",
   "clear": "Forget subscription",
   "idle": "Disconnected",
@@ -23,7 +23,7 @@
   "probe": "Test ping",
   "failed": "Check Xray and the local port.",
   "unsupported": "Check the profile, TLS and port.",
-  "badUrl": "Enter a valid HTTPS link.",
+  "badUrl": "Enter an HTTPS subscription or a server link.",
   "networkError": "Could not download the subscription.",
   "empty": "No supported profiles found.",
   "scope": "Only apps configured for this proxy use it.",
@@ -86,7 +86,7 @@
   "configuration": "Add configuration",
   "type": "Type",
   "subName": "Subscription name",
-  "subUrl": "Subscription URL",
+  "subUrl": "Subscription or server link",
   "hideDetails": "Hide server details",
   "hideHint": "Show only names in the list",
   "mask": "Hide URL",
@@ -125,5 +125,10 @@
   "coreVersion": "Xray version",
   "tunVersion": "TUN version",
   "device": "Device",
-  "licenses": "Third-party licenses"
+  "licenses": "Third-party licenses",
+  "motion": "Animations",
+  "kernel": "OS kernel",
+  "arch": "Architecture",
+  "audit": "Privacy",
+  "auditNote": "Local settings review only. External IP, DNS leaks and routing are untested. UP does not block direct traffic on disconnect."
 }

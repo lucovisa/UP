@@ -9,7 +9,7 @@
   "search": "Suchbegriff eingeben",
   "none": "Noch keine Server",
   "nothing": "Keine Treffer",
-  "hint": "HTTPS-Link des Anbieters einfügen.",
+  "hint": "HTTPS-Abo oder einzelnen Serverlink einfügen. Einzelne Links bleiben nur für diese Sitzung gespeichert.",
   "remember": "Link lokal im Klartext speichern",
   "clear": "Abo entfernen",
   "idle": "Getrennt",
@@ -23,7 +23,7 @@
   "probe": "Ping testen",
   "failed": "Xray und Port prüfen.",
   "unsupported": "Profil, TLS und Port prüfen.",
-  "badUrl": "Gültigen HTTPS-Link eingeben.",
+  "badUrl": "HTTPS-Abo oder Serverlink eingeben.",
   "networkError": "Abo konnte nicht geladen werden.",
   "empty": "Keine passenden Profile.",
   "scope": "Nur für Apps mit diesem Proxy.",
@@ -86,7 +86,7 @@
   "configuration": "Konfiguration hinzufügen",
   "type": "Typ",
   "subName": "Name des Abos",
-  "subUrl": "Abo-URL",
+  "subUrl": "Abo oder Serverlink",
   "hideDetails": "Serverdetails ausblenden",
   "hideHint": "Nur Namen anzeigen",
   "mask": "URL verbergen",
@@ -125,5 +125,10 @@
   "coreVersion": "Xray-Version",
   "tunVersion": "TUN-Version",
   "device": "Gerät",
-  "licenses": "Drittlizenzen"
+  "licenses": "Drittlizenzen",
+  "motion": "Animationen",
+  "kernel": "Betriebssystemkernel",
+  "arch": "Architektur",
+  "audit": "Datenschutz",
+  "auditNote": "Lokale Prüfung der Einstellungen. Externe IP, DNS-Lecks und Routen werden nicht geprüft. UP blockiert bei Verbindungsabbruch keinen direkten Verkehr."
 }

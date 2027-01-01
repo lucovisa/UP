@@ -84,8 +84,12 @@ Rectangle {
                 width:40
                 radius:10
                 color:r.checked?r.app.accent:"transparent"
+                Behavior on color {enabled:r.app.opts.motion;ColorAnimation {duration:145}}
                 border.color:r.checked?r.app.accent:r.app.ink
-                Rectangle {width:13;height:13;radius:7;y:3.5;x:r.checked?23:4;color:r.checked?"white":r.app.ink}
+                Rectangle {
+                    width:13;height:13;radius:7;y:3.5;x:r.checked?23:4;color:r.checked?"white":r.app.ink
+                    Behavior on x {enabled:r.app.opts.motion;NumberAnimation {duration:155;easing.type:Easing.OutCubic}}
+                }
             }
         }
     }

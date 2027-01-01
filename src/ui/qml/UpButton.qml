@@ -5,6 +5,8 @@ AbstractButton {
     required property var app
     property bool primary: false
     property bool quiet: false
+    scale:down?.97:1
+    Behavior on scale {enabled:control.app.opts.motion;NumberAnimation {duration:100;easing.type:Easing.OutCubic}}
     implicitHeight: 32
     implicitWidth: label.implicitWidth+32
     leftPadding: 10

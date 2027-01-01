@@ -12,21 +12,40 @@ import transport
 def profile(uri, port):
     link = urlsplit(uri)
     proto = link.scheme
-    if proto not in ('vless','trojan','vmess') or not 1024 <= port <= 65535:
+    if proto not in ('vless','trojan','vmess','ss') or not 1024 <= port <= 65535:
         raise ValueError()
+    if proto == 'ss':
+        password=unquote(link.password or '')
+        if (link.query or not link.hostname or not link.port or not password or
+            link.username not in ('aes-128-gcm','aes-256-gcm','chacha20-ietf-poly1305')):
+            raise ValueError()
+        peer=dict(address=link.hostname,port=link.port,method=link.username,password=password)
+        return dict(log=dict(loglevel='none'),
+                    inbounds=[dict(listen='127.0.0.1',port=port,protocol='socks',settings=dict(auth='noauth',udp=False))],
+                    outbounds=[dict(protocol='shadowsocks',settings=dict(servers=[peer]),streamSettings=dict(network='tcp'))])
     if proto == 'vmess':
         data = json.loads(base64.urlsafe_b64decode(uri.split('://',1)[1].split('#')[0]+'==='))
         host, remote, secret = data['add'], int(data['port']), data['id']
-        q = dict(type=data.get('net','tcp'),security=data.get('tls'),sni=data.get('sni'),
+        q = dict(type=data.get('net') or 'tcp',security=data.get('tls'),sni=data.get('sni'),
                  host=data.get('host'),path=data.get('path'),fp=data.get('fp'))
     else:
         host, remote, secret = link.hostname, link.port, unquote(link.username or '')
-        q = dict(parse_qsl(link.query))
+        if link.password is not None:
+            raise ValueError()
+        items=parse_qsl(link.query.replace('+','%2B'),max_num_fields=64)
+        q = dict(items)
+        if any((key.lower() in ('allowinsecure','insecure','skip-cert-verify') and value.lower() not in ('0','false'))
+               or key.lower()=='extra' or key.lower().startswith('pinsha') for key,value in items):
+            raise ValueError()
+        if len(items)!=len(q) or q.get('encryption','none')!='none':
+            raise ValueError()
     if not secret or not host or not remote or not 1 <= remote <= 65535:
         raise ValueError()
     network = q.get('type','tcp')
     security = q.get('security','tls' if proto == 'trojan' else '')
-    if security not in ('tls','reality') or network not in ('tcp','raw','ws','grpc'):
+    if security not in ('tls','reality') or network not in ('tcp','raw','ws','grpc','xhttp'):
+        raise ValueError()
+    if any(not isinstance(x,str) or any(ord(c)<32 for c in x) for x in (host,secret,*[v for v in q.values() if v is not None])):
         raise ValueError()
     tls = dict(serverName=q.get('sni') or host, fingerprint=q.get('fp') or 'chrome')
     if security == 'reality':
@@ -35,7 +54,12 @@ def profile(uri, port):
     if network == 'ws':
         stream['wsSettings'] = dict(path=q.get('path') or '/',host=q.get('host') or tls['serverName'])
     if network == 'grpc':
-        stream['grpcSettings'] = dict(serviceName=q.get('serviceName',''))
+        stream['grpcSettings'] = dict(serviceName=q.get('serviceName') or q.get('path') or '')
+    if network == 'xhttp':
+        mode=q.get('mode','auto')
+        if mode not in ('auto','packet-up','stream-up','stream-one'):
+            raise ValueError()
+        stream['xhttpSettings']=dict(path=q.get('path') or '/',host=q.get('host') or tls['serverName'],mode=mode)
     peer = dict(address=host,port=remote)
     if proto == 'trojan':
         peer['password'] = secret
@@ -55,6 +79,9 @@ def profile(uri, port):
 def formats(config):
     outbound = config['outbounds'][0]
     settings = outbound['settings']
+    if outbound['protocol']=='shadowsocks':
+        yield config
+        return
     if 'servers' in settings:
         peer = settings['servers'][0].copy()
     else:
@@ -94,7 +121,9 @@ def checked_config(binary,config,diagnose=False):
 
 def serve(request):
     config = transport.configure(profile(request['uri'],request['port']), request)
-    return transport.run(request,CORE,checked_config(CORE,config),config_file)
+    with core_lock(False):
+        verified=checked_config(CORE,config)
+        return transport.run(request,CORE,verified,config_file)
 
 API = 'https://api.github.com/repos/XTLS/Xray-core/releases/latest'
 ASSET = 'Xray-linux-64.zip'
@@ -162,8 +191,21 @@ def unpack(asset,candidate,license_path=None):
 def validate(candidate,wanted):
     if version(candidate)!=wanted:
         raise ValueError()
-    example = profile('trojan://up-config-check-2026@example.org:443?security=tls&type=raw',10808)
-    checked_config(candidate,example,diagnose=True)
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0))
+        port=sock.getsockname()[1]
+    example = profile('trojan://up-config-check@127.0.0.1:1?security=tls&type=raw&sni=example.org',port)
+    config=checked_config(candidate,example,diagnose=True)
+    transport.check_startup(candidate,config,config_file)
+
+@contextmanager
+def core_lock(exclusive):
+    import fcntl
+    with (ROOT/'tmp'/'core.lock').open('a') as lock:
+        operation=fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+        fcntl.flock(lock, operation|fcntl.LOCK_NB)
+        yield
+
 
 def update(install):
     import fcntl
@@ -178,14 +220,18 @@ def update(install):
             candidate = Path(tmp)/'xray'
             unpack(asset,candidate)
             validate(candidate,wanted)
-            os.replace(candidate,CORE)
+            with core_lock(True):
+                os.replace(candidate,CORE)
         return 'updated'
 
 if __name__=='__main__':
     os.umask(0o077)
     try:
         if sys.argv[1]=='serve':
-            sys.exit(serve(json.loads(sys.stdin.buffer.readline())))
+            message=sys.stdin.buffer.readline(131073)
+            if len(message)>131072:
+                sys.exit(3)
+            sys.exit(serve(json.loads(message)))
         if sys.argv[1] in ('sing','tun2proxy'):
             import helpers
             print(helpers.install(sys.argv[1],ROOT,download))

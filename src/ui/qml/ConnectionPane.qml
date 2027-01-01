@@ -44,6 +44,32 @@ Rectangle {
         Accessible.name:text
         onClicked:view.app.action()
         scale:down?.96:1
+        Behavior on scale {enabled:view.app.opts.motion;NumberAnimation {duration:125;easing.type:Easing.OutCubic}}
+        Rectangle {
+            id:pulse
+            anchors.centerIn:parent
+            width:parent.width*.87
+            height:width
+            radius:width/2
+            color:"transparent"
+            border.width:1
+            border.color:view.app.accent
+            opacity:0
+            visible:view.app.opts.motion && (view.app.api.busy || view.app.api.connected)
+            ParallelAnimation on opacity {
+                running:pulse.visible
+                loops:Animation.Infinite
+                NumberAnimation {from:.75;to:0;duration:view.app.api.busy?940:2600;easing.type:Easing.OutQuad}
+            }
+            NumberAnimation on scale {
+                running:pulse.visible
+                from:.96
+                to:1.14
+                duration:view.app.api.busy?940:2600
+                loops:Animation.Infinite
+                easing.type:Easing.OutQuad
+            }
+        }
         background:Canvas {
             property bool night:view.app.dark
             property bool live:view.app.api.connected

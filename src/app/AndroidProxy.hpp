@@ -9,6 +9,26 @@ extern "C" int UPStart(const char*);
 extern "C" void UPStop();
 
 namespace up::app {
+inline QByteArray flatAndroidConfig(const QByteArray& config){
+    auto root=QJsonDocument::fromJson(config).object();
+    auto outbounds=root.value("outbounds").toArray();
+    if(outbounds.isEmpty())return {};
+    auto outbound=outbounds.first().toObject();
+    if(outbound.value("protocol").toString()=="shadowsocks")return {};
+    const auto settings=outbound.value("settings").toObject();
+    const auto peers=settings.value(settings.contains("servers")?"servers":"vnext").toArray();
+    if(peers.isEmpty())return {};
+    auto peer=peers.first().toObject();
+    auto users=peer.take("users").toArray();
+    if(!users.isEmpty()){
+        const auto user=users.first().toObject();
+        for(auto it=user.begin();it!=user.end();++it)peer.insert(it.key(),it.value());
+    }
+    outbound.insert("settings",peer);
+    root.insert("outbounds",QJsonArray{outbound});
+    return QJsonDocument(root).toJson(QJsonDocument::Compact);
+}
+
 inline QByteArray androidConfig(const QString& uri, int port){
     using Object = QJsonObject;
     if(port<1024 || port>65535) return {};
@@ -28,12 +48,24 @@ inline QByteArray androidConfig(const QString& uri, int port){
         params=vm;
         params.insert("type",vm.value("net"));
         params.insert("security",vm.value("tls"));
-    } else if(protocol!="vless" && protocol!="trojan") return {};
+    } else if(protocol!="ss" && protocol!="vless" && protocol!="trojan") return {};
     if(host.isEmpty() || secret.isEmpty() || remote<1 || remote>65535) return {};
     auto get=[&](QString key,QString fallback=QString()){
         auto value=params.value(key).toString();
         return value.isEmpty()?fallback:value;
     };
+    Object inbound{{"listen","127.0.0.1"},{"port",port},{"protocol","socks"},
+                   {"settings",Object{{"auth","noauth"},{"udp",false}}}};
+    auto wrap=[&](const Object& outbound){
+        return QJsonDocument(Object{{"log",Object{{"loglevel","none"}}},
+            {"inbounds",QJsonArray{inbound}},{"outbounds",QJsonArray{outbound}}}).toJson(QJsonDocument::Compact);
+    };
+    if(protocol=="ss"){
+        const auto password=url.password(QUrl::FullyDecoded);
+        if(password.isEmpty()||!QStringList{"aes-128-gcm","aes-256-gcm","chacha20-ietf-poly1305"}.contains(secret))return {};
+        Object peer{{"address",host},{"port",remote},{"method",secret},{"password",password}};
+        return wrap(Object{{"protocol","shadowsocks"},{"settings",Object{{"servers",QJsonArray{peer}}}}});
+    }
     auto security=get("security",protocol=="trojan"?"tls":"");
     auto transport=get("type","tcp");
     Object tls{{"serverName",get("sni",host)},{"fingerprint",get("fp","chrome")}};
@@ -46,7 +78,9 @@ inline QByteArray androidConfig(const QString& uri, int port){
     if(transport=="ws"){
         stream.insert("wsSettings",Object{{"path",get("path","/")},{"host",get("host",get("sni",host))}});
     } else if(transport=="grpc"){
-        stream.insert("grpcSettings",Object{{"serviceName",get("serviceName")}});
+        stream.insert("grpcSettings",Object{{"serviceName",get("serviceName",get("path"))}});
+    } else if(transport=="xhttp"){
+        stream.insert("xhttpSettings",Object{{"path",get("path","/")},{"host",get("host",get("sni",host))},{"mode",get("mode","auto")}});
     } else if(transport!="tcp" && transport!="raw") return {};
     Object peer{{"address",host},{"port",remote}};
     if(protocol=="trojan") peer.insert("password",secret);
@@ -60,10 +94,6 @@ inline QByteArray androidConfig(const QString& uri, int port){
     }
     Object settings;
     settings.insert(protocol=="trojan"?"servers":"vnext",QJsonArray{peer});
-    Object inbound{{"listen","127.0.0.1"},{"port",port},{"protocol","socks"},
-                   {"settings",Object{{"auth","noauth"},{"udp",false}}}};
-    Object outbound{{"protocol",protocol},{"settings",settings},{"streamSettings",stream}};
-    return QJsonDocument(Object{{"log",Object{{"loglevel","none"}}},
-        {"inbounds",QJsonArray{inbound}},{"outbounds",QJsonArray{outbound}}}).toJson(QJsonDocument::Compact);
+    return wrap(Object{{"protocol",protocol},{"settings",settings},{"streamSettings",stream}});
 }
 }

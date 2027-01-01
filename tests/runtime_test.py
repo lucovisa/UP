@@ -57,9 +57,12 @@ with tempfile.TemporaryDirectory() as tmp:
             assert engine.update(True)=='current' and engine.CORE.read_bytes()==old
         with patch.object(engine,'version',side_effect=lambda f:(25,1,1) if f==engine.CORE else (26,1,1)):
             with patch('subprocess.run',side_effect=subprocess.CalledProcessError(1,'test')): reject()
-            with patch('subprocess.run') as check:
+            with patch('subprocess.run'),patch.object(engine.transport,'check_startup',side_effect=ValueError):
+                reject()
+            with patch('subprocess.run') as check, patch.object(engine.transport,'check_startup') as startup:
                 assert engine.update(True)=='updated'
                 check.assert_called_once()
+                startup.assert_called_once()
         assert engine.CORE.read_bytes()==new and not (root/'tmp'/'escaped').exists()
     print('Profiles, source, digest, candidate validation and rollback checks passed')
     if len(sys.argv)>1:

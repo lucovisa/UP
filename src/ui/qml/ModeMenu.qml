@@ -16,6 +16,8 @@ AbstractButton {
         Canvas {
             Layout.rightMargin:15
             visible: !button.app.mobile
+            rotation:selector.visible?180:0
+            Behavior on rotation {enabled:button.app.opts.motion;NumberAnimation {duration:160;easing.type:Easing.OutQuad}}
             implicitWidth:12
             implicitHeight:8
             property color pen:button.app.sub
@@ -41,6 +43,8 @@ AbstractButton {
         margins: 8
         padding: 6
         focus: true
+        enter:Transition {NumberAnimation {property:"opacity";from:0;to:1;duration:button.app.opts.motion?130:0}}
+        exit:Transition {NumberAnimation {property:"opacity";from:1;to:0;duration:button.app.opts.motion?90:0}}
         background: Rectangle {radius:5;color:button.app.side;border.color:button.app.edge}
         contentItem: ColumnLayout {
             spacing: 1

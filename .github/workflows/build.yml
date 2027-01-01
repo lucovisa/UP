@@ -57,6 +57,7 @@ jobs:
             libxcb-xkb1 \
             libfontconfig1-dev \
             libfreetype6-dev \
+            python3-yaml \
             desktop-file-utils \
             librsvg2-bin \
             xvfb \
@@ -118,9 +119,11 @@ jobs:
           UP_BUILD_TOKEN: ${{ github.token }}
         run: |
           python3 -I -B tests/test_modes.py
+          /usr/bin/python3 -I -B tests/privacy.py
           python3 -I -B tests/bootstrap.py
           unset UP_BUILD_TOKEN
           python3 -I -B tests/runtime_test.py build/xray
+          python3 -I -B tests/loopback.py build/xray
 
       - name: Pack portable ZIP
         shell: bash
@@ -151,6 +154,10 @@ jobs:
 
           install -m755 build/xray UP/data/bin/xray
           cp runtime/*.py UP/data/
+          mkdir UP/data/yaml
+          cp /usr/lib/python3/dist-packages/yaml/*.py UP/data/yaml/
+          cp /usr/share/doc/python3-yaml/copyright UP/data/yaml/LICENSE
+          printf 'proxies: []' | /usr/bin/python3 -I -B UP/data/clash.py | grep -q proxies
           test ! -f UP/data/Xray-LICENSE
           sed -i "s|^ICON_DATA = .*|ICON_DATA = '$(base64 -w0 build/generated/up.png)'|" UP/data/launcher.py
           mkdir -p UP/data/languages
@@ -442,7 +449,7 @@ jobs:
           test -f "${APP_DIR}/UP.desktop"
           test "$(find "${APP_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')" = "cache data "
           test ! -e "${APP_DIR}/cache/up.png"
-          cmp cmake/up.desktop.in "${APP_DIR}/UP.desktop"
+          grep -Fx "Icon=${APP_DIR}/data/up.ico" "${APP_DIR}/UP.desktop"
           "${APP_DIR}/data/UP" --prepare-desktop
           test -s "${APP_DIR}/data/up.ico"
           grep -Fx "Icon=${APP_DIR}/data/up.ico" "${APP_DIR}/UP.desktop"

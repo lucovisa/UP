@@ -8,6 +8,12 @@ Rectangle {
     property bool conceal:false
     property bool save:false
     property bool masked:true
+    readonly property bool single:/^(ss|trojan|vmess|vless):\/\//i.test(address.text.trim())
+    ParallelAnimation {
+        id:appear
+        NumberAnimation {target:sheet;property:"opacity";from:0;to:1;duration:140}
+        NumberAnimation {target:box;property:"scale";from:.975;to:1;duration:190;easing.type:Easing.OutCubic}
+    }
     function begin(){
         titleField.text=app.name
         address.text=app.activeUrl
@@ -16,9 +22,11 @@ Rectangle {
         masked=true
         scroll.contentItem.contentY=0
         visible=true
+        if(app.opts.motion)appear.restart()
         titleField.forceActiveFocus()
     }
     function dismiss(){
+        appear.stop();opacity=1;box.scale=1
         visible=false
         titleField.clear()
         address.clear()
@@ -78,13 +86,14 @@ Rectangle {
                     implicitHeight:32
                     radius:3
                     color:sheet.app.layer
-                    Word {anchors.fill:parent;leftPadding:12;text:sheet.app.t("subscription")+"  ·  HTTPS";color:sheet.app.ink}
+                    Word {anchors.fill:parent;leftPadding:12;text:sheet.single?sheet.app.t("server"):sheet.app.t("subscription")+"  ·  HTTPS";color:sheet.app.ink}
                 }
                 Word {text:sheet.app.t("subName");color:sheet.app.sub}
                 Field {id:titleField;maximumLength:80;onAccepted:address.forceActiveFocus()}
                 Word {text:sheet.app.t("subUrl");color:sheet.app.sub}
                 Field {
                     id:address
+                    maximumLength:16384
                     echoMode:sheet.masked?TextInput.Password:TextInput.Normal
                     inputMethodHints:Qt.ImhSensitiveData|Qt.ImhNoPredictiveText
                     onAccepted:sheet.submit()
@@ -94,7 +103,7 @@ Rectangle {
                     Layout.fillWidth:true
                     OptionRow {app:sheet.app;color:app.rowBg;label:app.t("hideDetails");hint:app.t("hideHint");kind:"switch";checked:sheet.conceal;onFlipped:function(v){sheet.conceal=v}}
                     OptionRow {app:sheet.app;color:app.rowBg;label:app.t("mask");hint:app.t("maskHint");kind:"switch";checked:sheet.masked;onFlipped:function(v){sheet.masked=v}}
-                    OptionRow {app:sheet.app;color:app.rowBg;label:app.t("save");hint:app.t("remember");kind:"switch";checked:sheet.save;onFlipped:function(v){sheet.save=v}}
+                    OptionRow {visible:!sheet.single;app:sheet.app;color:app.rowBg;label:app.t("save");hint:app.t("remember");kind:"switch";checked:sheet.save;onFlipped:function(v){sheet.save=v}}
                 }
                 Word {Layout.fillWidth:true;wrapMode:Text.Wrap;text:sheet.app.notice||sheet.app.t("hint");color:sheet.app.ink}
                 UpButton {
