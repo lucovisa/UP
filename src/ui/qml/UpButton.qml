@@ -5,7 +5,7 @@ AbstractButton {
     required property var app
     property bool primary: false
     property bool quiet: false
-    implicitHeight: 42
+    implicitHeight: 32
     implicitWidth: label.implicitWidth+32
     leftPadding: 10
     rightPadding: 10
@@ -13,12 +13,12 @@ AbstractButton {
     contentItem: Word {
         id: label
         text: control.text
-        font.weight: Font.DemiBold
+        font.weight: Font.Normal
         horizontalAlignment: Text.AlignHCenter
         color: control.primary?control.app.contrastInk:control.app.ink
     }
     background: Rectangle {
-        radius: 5
+        radius: 3
         color: control.primary?control.app.accent:control.down?control.app.tint:control.quiet?"transparent":control.app.layer
         border.color: control.visualFocus?control.app.ink:"transparent"
     }

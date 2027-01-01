@@ -6,7 +6,7 @@ AbstractButton {
     id: button
     required property var app
     implicitWidth: 230
-    implicitHeight: 45
+    implicitHeight: 32
     enabled: !app.mobile && !app.locked
     text: app.modeLabel
     onClicked: selector.open()
@@ -35,7 +35,7 @@ AbstractButton {
     }
     Popup {
         id: selector
-        width: Math.min(button.app.width-24,Math.max(300,button.width))
+        width: Math.min(button.app.width-24,Math.max(285,button.width))
         x: Math.min(0,button.app.width-button.mapToItem(button.app.contentItem,0,0).x-width-12)
         y: button.mapToItem(button.app.contentItem,0,0).y>implicitHeight+12?-implicitHeight-5:button.height+5
         margins: 8
@@ -51,12 +51,12 @@ AbstractButton {
                     required property string modelData
                     property bool active: button.app.mode===modelData
                     Layout.fillWidth:true
-                    implicitHeight:modelData==="tun"?30:40
+                    implicitHeight:modelData==="tun"?30:32
                     enabled:modelData!=="tun"
                     text:button.app.modeName(modelData)
                     contentItem:Word {
                         text:opt.text
-                        leftPadding:12
+                        leftPadding:9
                         color:opt.enabled?button.app.ink:button.app.sub
                         font.bold:!opt.enabled
                     }

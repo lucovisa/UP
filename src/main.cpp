@@ -15,6 +15,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStyleHints>
+#include <QSysInfo>
 #include <QLocale>
 
 namespace {
@@ -104,7 +105,7 @@ int main(int argc, char* argv[])
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("UP"));
-    app.setApplicationVersion(QStringLiteral("0.2.0"));
+    app.setApplicationVersion(QStringLiteral("0.3.0"));
     app.setOrganizationName(QStringLiteral("UP"));
     app.setApplicationDisplayName(QStringLiteral("UP"));
     QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -154,6 +155,10 @@ int main(int argc, char* argv[])
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("upApp"), &controller);
     engine.rootContext()->setContextProperty("configFile",QUrl::fromLocalFile(file));
+    QFile license(":/LICENSES/Xray-core-MPL-2.0.txt");
+    if(!license.open(QIODevice::ReadOnly)) return 4;
+    engine.rootContext()->setContextProperty("upLicense",QString::fromUtf8(license.readAll()));
+    engine.rootContext()->setContextProperty("upDevice",QSysInfo::prettyProductName()+" "+QSysInfo::currentCpuArchitecture());
     engine.rootContext()->setContextProperty("translations",catalogs);
     engine.rootContext()->setContextProperty("systemLanguageName",QLocale::system().name());
     engine.rootContext()->setContextProperty("platformHints",app.styleHints());

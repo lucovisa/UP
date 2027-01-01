@@ -2,256 +2,183 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Item {
+ScrollView {
     id:page
     required property var app
-    property string category:"appearance"
-    readonly property var categories:app.mobile?["appearance","connection","subscription","diagnostics","about"]:["appearance","connection","subscription","diagnostics","updates","about"]
+    property string category:"root"
     readonly property var codes:["auto"].concat(Object.keys(app.catalogs))
-    onCategoryChanged:scroller.contentItem.contentY=0
-    component Note: Word {
+    readonly property var themes:["auto","light","dark"]
+    contentWidth:availableWidth
+    contentHeight:form.implicitHeight+app.gutter*2
+    clip:true
+    onCategoryChanged:contentItem.contentY=0
+    component Section:Word {
         Layout.fillWidth:true
+        Layout.topMargin:15
+        Layout.bottomMargin:7
+        font.weight:Font.Medium
         wrapMode:Text.Wrap
-        color:page.app.sub
-        font.pixelSize:13
     }
-    component Heading: Word {
-        Layout.topMargin:10
-        Layout.fillWidth:true
-        wrapMode:Text.Wrap
-        font.pixelSize:16
-        font.weight:Font.DemiBold
-    }
-    component Divider: Rectangle {Layout.fillWidth:true;color:page.app.edge;implicitHeight:1}
-    component Toggle: Switch {
-        id:sw
-        required property string key
-        Layout.fillWidth:true
-        Layout.minimumWidth:0
-        text:page.app.t(key)
-        checked:page.app.opts[key]
-        onToggled:{page.app.opts[key]=checked;page.app.opts.sync()}
-        implicitHeight:Math.max(42,label.implicitHeight+12)
-        indicator:Rectangle {
-            x:sw.width-width-2
-            y:(sw.height-height)/2
-            implicitWidth:38
-            implicitHeight:22
-            radius:11
-            color:sw.checked?page.app.accent:page.app.layer
-            border.color:sw.visualFocus?page.app.ink:sw.checked?page.app.accent:page.app.sub
-            Rectangle {
-                x:sw.checked?19:3
-                y:3
-                width:16
-                height:16
-                radius:8
-                color:sw.checked?page.app.contrastInk:page.app.sub
+    component RowOption:OptionRow {app:page.app}
+    component Toggle:RowOption {label:app.t(key)}
+    component Note:Word {Layout.fillWidth:true;wrapMode:Text.Wrap;color:page.app.sub;Layout.topMargin:9}
+    ColumnLayout {
+        id:form
+        x:page.app.gutter
+        y:x
+        width:page.availableWidth-x*2
+        spacing:0
+        RowLayout {
+            Layout.fillWidth:true
+            AbstractButton {
+                visible:page.category!=="root"
+                implicitWidth:30
+                implicitHeight:32
+                onClicked:page.category="root"
+                Accessible.name:page.app.t("settings")
+                NavIcon {shape:"back";anchors.centerIn:parent;pen:page.app.ink}
             }
-        }
-        leftPadding:0
-        rightPadding:56
-        contentItem:Word {id:label;text:sw.text;wrapMode:Text.Wrap;color:sw.enabled?page.app.ink:page.app.sub}
-    }
-    component NumberBox:SpinBox {
-        required property string key
-        Layout.fillWidth:true
-        implicitHeight:42
-        editable:true
-        value:page.app.opts[key]
-        textFromValue:function(v,locale){return String(v)}
-        onValueModified:{page.app.opts[key]=value;page.app.opts.sync()}
-    }
-    component Choice:ComboBox {
-        id:choice
-        indicator:Canvas {
-            width:12
-            height:8
-            x:choice.width-28
-            y:(choice.height-height)/2
-            property color pen:page.app.sub
-            onPenChanged:requestPaint()
-            onPaint:{
-                const c=getContext("2d")
-                c.reset()
-                c.strokeStyle=pen
-                c.lineWidth=1.6
-                c.beginPath()
-                c.moveTo(1,1)
-                c.lineTo(6,6)
-                c.lineTo(11,1)
-                c.stroke()
-            }
-        }
-        Layout.fillWidth:true
-        Layout.minimumWidth:0
-        implicitHeight:44
-        background:Rectangle {radius:4;color:page.app.layer;border.color:parent.visualFocus?page.app.accent:page.app.edge}
-    }
-    Rectangle {
-        id:menu
-        width:page.app.compact?parent.width:Math.min(295,parent.width*.32)
-        height:page.app.compact?68:parent.height
-        color:page.app.side
-        Choice {
-            anchors.fill:parent
-            anchors.margins:12
-            visible:page.app.compact
-            model:page.categories.map(k=>page.app.t(k))
-            currentIndex:page.categories.indexOf(page.category)
-            onActivated:function(i){page.category=page.categories[i]}
+            Word {text:page.app.t(page.category==="root"?"settings":page.category);Layout.fillWidth:true;font.pixelSize:23;wrapMode:Text.Wrap}
         }
         ColumnLayout {
-            visible:!page.app.compact
-            width:parent.width-32
-            x:16
-            y:24
-            spacing:4
+            visible:page.category==="root"
+            Layout.fillWidth:true
+            spacing:0
+            Section {text:page.app.t("interface")}
+            RowOption {
+                kind:"select"
+                label:app.t("language")
+                choices:page.codes.map(k=>k==="auto"?app.t("auto"):app.catalogs[k].name||k)
+                index:Math.max(0,page.codes.indexOf(app.prefs.language))
+                onPicked:function(i){app.prefs.language=page.codes[i];app.prefs.sync()}
+            }
+            RowOption {
+                kind:"select"
+                label:app.t("theme")
+                choices:page.themes.map(k=>app.t(k))
+                index:Math.max(0,page.themes.indexOf(app.prefs.theme))
+                onPicked:function(i){app.prefs.theme=page.themes[i];app.prefs.sync()}
+            }
+            RowOption {label:app.t("interface");onInvoked:page.category="appearance"}
+            Section {text:page.app.t("tunnelSettings")}
+            RowOption {label:app.t("mode");onInvoked:page.category="connection"}
+            RowOption {label:app.t("applications");onInvoked:page.category="applications"}
+            Toggle {key:"mux";visible:!app.mobile;enabled:!app.locked}
+            RowOption {
+                kind:"select"
+                label:app.t("preferredIp")
+                choices:[app.t("auto"),"IPv4","IPv6"]
+                index:app.opts.ip
+                visible:!app.mobile
+                enabled:!app.locked
+                onPicked:function(i){app.opts.ip=i;app.opts.sync()}
+            }
+            RowOption {label:"Inbounds";onInvoked:page.category="inbound"}
+            Section {text:page.app.t("advanced")}
+            RowOption {visible:!app.mobile;label:app.t("updates");onInvoked:page.category="updates"}
+            RowOption {label:app.t("subscription");onInvoked:page.category="subscription"}
+            RowOption {label:app.t("ping");onInvoked:page.category="diagnostics"}
+            Section {text:page.app.t("other")}
+            RowOption {label:app.t("logs");onInvoked:app.tab=4}
+            RowOption {label:app.t("reset");warning:true;enabled:!app.locked&&!app.updating;onInvoked:confirm.open()}
+            Section {text:page.app.t("about")}
+            RowOption {label:app.t("faq");onInvoked:page.category="faq"}
+            RowOption {label:app.t("schemes");onInvoked:page.category="schemes"}
+            RowOption {label:app.t("about");onInvoked:app.tab=5}
+        }
+        ColumnLayout {
+            visible:page.category==="appearance"
+            Layout.fillWidth:true
+            spacing:0
+            Section {text:page.app.t(page.app.dark?"dark":"light")+"   /   "+page.app.dict.name}
+            Toggle {key:"dense"}
+            Toggle {key:"showProtocol"}
+            Toggle {key:"sortNames"}
+            Toggle {key:"hideHost"}
+        }
+        ColumnLayout {
+            visible:page.category==="connection"
+            Layout.fillWidth:true
+            spacing:0
+            Section {text:page.app.t("mode")}
+            RowOption {kind:"mode";label:app.t("mode")}
+            Toggle {key:"localDns";enabled:!app.locked;visible:app.mode!=="proxy"}
+            Note {text:page.app.t(page.app.mode==="proxy"?"scope":"tunNote")}
+            Note {text:page.app.t("dnsHint");visible:page.app.mode!=="proxy"}
+            Section {visible:!page.app.mobile;text:page.app.t("components")}
             Repeater {
-                model:page.categories
-                delegate:AbstractButton {
-                    id:item
+                model:page.app.mobile?[]:["sing","tun2proxy"]
+                delegate:RowOption {
                     required property string modelData
-                    Layout.fillWidth:true
-                    implicitHeight:48
-                    text:page.app.t(modelData)
-                    onClicked:page.category=modelData
-                    background:Rectangle {radius:4;color:item.modelData===page.category?page.app.tint:"transparent";border.color:item.visualFocus?page.app.accent:"transparent"}
-                    contentItem:Word {leftPadding:12;text:item.text;color:item.modelData===page.category?page.app.accent:page.app.ink;font.weight:Font.Medium}
+                    label:app.modeName(modelData)
+                    hint:app.t(app.hasHelper(modelData)?"refresh":"download")
+                    enabled:!app.locked&&!app.updating
+                    onInvoked:app.api.downloadHelper(modelData)
                 }
             }
+            Note {visible:!page.app.mobile;text:"GitHub    SagerNet/sing-box    ·    tun2proxy/tun2proxy"}
+            Note {text:page.app.t(page.app.api.updateState)}
+        }
+        ColumnLayout {
+            visible:["applications","inbound","schemes","faq"].includes(page.category)
+            Layout.fillWidth:true
+            spacing:0
+            Section {text:"SOCKS5"}
+            RowOption {label:app.t("proxy");kind:"text";value:"127.0.0.1:"+app.opts.port}
+            RowOption {visible:page.category==="inbound";key:"port";label:app.t("port");kind:"number";low:1024;enabled:!app.locked}
+            Toggle {visible:page.category==="inbound"&&!app.mobile;key:"udp";enabled:!app.locked}
+            Note {text:page.app.t("scope")}
+            Note {text:page.app.t("privacy")}
+            Section {visible:page.category==="faq"||page.category==="schemes";text:page.app.t("schemes")}
+            Note {visible:page.category==="faq"||page.category==="schemes";text:"HTTPS   /   VLESS   ·   Trojan   ·   VMess\nTCP   ·   WS   ·   gRPC\nTLS   ·   Reality"}
+            Note {visible:page.category==="faq";text:page.app.t("hint")+"\n\n"+page.app.t("tunNote")+"\n\n"+page.app.t("probeHint")}
+        }
+        ColumnLayout {
+            visible:page.category==="subscription"
+            spacing:0
+            Layout.fillWidth:true
+            Section {text:page.app.name||(!page.app.opts.hideHost && page.app.activeUrl.split("/")[2])||page.app.t("subscription")}
+            RowOption {label:app.t(app.activeUrl?"edit":"add");enabled:!app.locked;onInvoked:app.openLink()}
+            Toggle {key:"onLaunch";enabled:!!app.prefs.subscriptionUrl}
+            RowOption {label:app.t("hours");kind:"number";key:"hours";high:8760}
+            RowOption {label:app.t("clear");warning:true;enabled:!!app.activeUrl&&!app.locked;onInvoked:app.forget()}
+            Note {text:page.app.t("storageNote")+" "+page.app.t("refreshNote")}
+        }
+        ColumnLayout {
+            visible:page.category==="diagnostics"
+            spacing:0
+            Layout.fillWidth:true
+            Section {text:"TCP"}
+            Toggle {key:"showLatency"}
+            Toggle {key:"autoProbe";enabled:app.opts.showLatency}
+            RowOption {label:app.t("timeout");kind:"number";key:"timeout";low:1;high:15}
+            RowOption {label:app.t("probe");hint:app.selected<0?app.t("choose"):app.server+"   "+app.ms(app.latency);enabled:app.selected>=0;onInvoked:app.measure()}
+            Note {text:page.app.t("probeHint")}
+        }
+        ColumnLayout {
+            visible:page.category==="updates"
+            Layout.fillWidth:true
+            spacing:0
+            Section {text:"XTLS/Xray-core   /   GitHub Releases"}
+            RowOption {label:app.t("days");kind:"number";key:"days";high:2147483647}
+            Toggle {key:"install"}
+            Toggle {key:"notify"}
+            RowOption {label:app.t(app.api.updateState==="available"?"apply":"check");enabled:!app.updating;onInvoked:app.api.checkCore(app.api.updateState==="available")}
+            Note {text:page.app.t(page.app.api.updateState)}
         }
     }
-    ScrollView {
-        id:scroller
-        x:page.app.compact?0:menu.width
-        y:page.app.compact?menu.height:0
-        width:parent.width-x
-        height:parent.height-y
-        clip:true
-        contentWidth:availableWidth
-        contentHeight:form.implicitHeight+62
-        ScrollBar.horizontal.policy:ScrollBar.AlwaysOff
-        ColumnLayout {
-            id:form
-            width:Math.min(568,scroller.availableWidth-page.app.gutter*2)
-            x:(scroller.availableWidth-width)/2
-            y:22
-            spacing:12
-            Word {visible:!page.app.compact;Layout.fillWidth:true;text:page.app.t(page.category);font.pixelSize:25;font.weight:Font.DemiBold;Layout.bottomMargin:12}
-            ColumnLayout {
-                visible:page.category==="appearance"
-                Layout.fillWidth:true
-                spacing:10
-                Heading {text:page.app.t("theme")}
-                Choice {
-                    model:["auto","light","dark"].map(k=>page.app.t(k))
-                    currentIndex:Math.max(0,["auto","light","dark"].indexOf(page.app.prefs.theme))
-                    onActivated:function(i){page.app.prefs.theme=["auto","light","dark"][i];page.app.prefs.sync()}
-                }
-                Heading {text:page.app.t("language")}
-                Choice {
-                    model:page.codes.map(k=>k==="auto"?page.app.t("auto"):page.app.catalogs[k].name||k)
-                    currentIndex:Math.max(0,page.codes.indexOf(page.app.prefs.language))
-                    onActivated:function(i){page.app.prefs.language=page.codes[i];page.app.prefs.sync()}
-                }
-                Note {text:page.app.t(page.app.dark?"dark":"light")+"   /   "+page.app.dict.name}
-                Divider {}
-                Toggle {key:"landscape"}
-                Toggle {key:"dense"}
-                Toggle {key:"showProtocol"}
-                Toggle {key:"sortNames"}
-            }
-            ColumnLayout {
-                visible:page.category==="connection"
-                Layout.fillWidth:true
-                spacing:8
-                Heading {text:page.app.t("mode")}
-                ModeMenu {app:page.app;Layout.fillWidth:true}
-                Note {text:page.app.t(page.app.mode==="proxy"?"scope":"tunNote")}
-                Heading {text:page.app.t("port")}
-                NumberBox {key:"port";from:1024;to:65535;enabled:!page.app.locked}
-                Toggle {key:"udp";visible:!page.app.mobile && page.app.mode==="proxy";enabled:!page.app.locked}
-                Toggle {key:"localDns";visible:page.app.mode!=="proxy";enabled:!page.app.locked}
-                Note {text:page.app.t("dnsHint");visible:page.app.mode!=="proxy"}
-                Divider {visible:!page.app.mobile}
-                Heading {visible:!page.app.mobile;text:page.app.t("components")}
-                Repeater {
-                    model:page.app.mobile?[]:["sing","tun2proxy"]
-                    delegate:RowLayout {
-                        id:helper
-                        required property string modelData
-                        Layout.fillWidth:true
-                        Word { Layout.fillWidth:true;wrapMode:Text.Wrap;text:page.app.modeName(helper.modelData) }
-                        UpButton {
-                            app:page.app
-                            text:app.t(app.hasHelper(helper.modelData)?"refresh":"download")
-                            enabled:!app.locked && !app.updating
-                            onClicked:app.api.downloadHelper(helper.modelData)
-                        }
-                    }
-                }
-                Note {visible:!page.app.mobile;text:"GitHub    SagerNet/sing-box    ·    tun2proxy/tun2proxy"}
-                Note {visible:["installed","downloading","updateError"].includes(page.app.api.updateState);text:page.app.t(page.app.api.updateState)}
-            }
-            ColumnLayout {
-                visible:page.category==="subscription"
-                Layout.fillWidth:true
-                spacing:10
-                Note {text:page.app.opts.hideHost?page.app.t("hint"):page.app.activeUrl.split("/")[2]||page.app.t("hint")}
-                UpButton {app:page.app;Layout.fillWidth:true;text:app.t(app.activeUrl?"edit":"add");enabled:!app.locked;onClicked:app.openLink()}
-                Toggle {key:"hideHost"}
-                Toggle {key:"onLaunch";enabled:!!page.app.prefs.subscriptionUrl}
-                Note {text:page.app.t("storageNote")}
-                Heading {text:page.app.t("hours")}
-                NumberBox {key:"hours";from:0;to:8760}
-                Note {text:page.app.t("refreshNote")}
-                Divider {}
-                UpButton {
-                    app:page.app
-                    Layout.fillWidth:true
-                    enabled:!!app.activeUrl && !app.locked
-                    text:app.t("clear")
-                    onClicked:app.forget()
-                }
-            }
-            ColumnLayout {
-                visible:page.category==="diagnostics"
-                Layout.fillWidth:true
-                Toggle {key:"showLatency"}
-                Toggle {key:"autoProbe";enabled:page.app.opts.showLatency}
-                Note {text:page.app.t("probeHint")}
-                Heading {text:page.app.t("timeout")}
-                NumberBox {key:"timeout";from:1;to:15}
-                UpButton {app:page.app;enabled:app.selected>=0;Layout.fillWidth:true;text:app.t("probe");onClicked:app.measure()}
-                Note {text:page.app.selected<0?page.app.t("choose"):page.app.server+"    "+page.app.ms(page.app.latency)}
-            }
-            ColumnLayout {
-                visible:page.category==="updates"
-                Layout.fillWidth:true
-                spacing:10
-                Note {text:"XTLS/Xray-core   /   GitHub Releases"}
-                Heading {text:page.app.t("days")}
-                NumberBox {key:"days";from:0;to:2147483647}
-                Toggle {key:"install"}
-                Toggle {key:"notify"}
-                UpButton {
-                    app:page.app
-                    Layout.fillWidth:true
-                    text:app.t(app.api.updateState==="available"?"apply":"check")
-                    enabled:!app.updating
-                    onClicked:app.api.checkCore(app.api.updateState==="available")
-                }
-                Note {text:page.app.t(page.app.api.updateState)}
-            }
-            ColumnLayout {
-                visible:page.category==="about"
-                Layout.fillWidth:true
-                Heading {text:"UP    /    "+Qt.application.version}
-                Note {text:"Qt Quick    ·    Xray-core    ·    "+Qt.platform.os}
-                Note {text:page.app.t("privacy")}
-                Note {text:page.app.mobile?"UP.conf":"data/config/UP/UP.conf"}
-                Note {text:"127.0.0.1:"+page.app.opts.port+"    /    SOCKS5"}
+    Popup {
+        id:confirm
+        anchors.centerIn:Overlay.overlay
+        modal:true
+        width:Math.min(360,page.app.width-28)
+        padding:18
+        background:Rectangle {color:page.app.rowBg;border.color:page.app.edge}
+        contentItem:ColumnLayout {
+            Word {Layout.fillWidth:true;text:page.app.t("confirm");wrapMode:Text.Wrap}
+            RowLayout {
+                UpButton {app:page.app;text:app.t("close");onClicked:confirm.close()}
+                UpButton {app:page.app;primary:true;text:app.t("reset");onClicked:{app.reset();confirm.close()}}
             }
         }
     }

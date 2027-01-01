@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
     UP
-    VERSION 0.2.0
+    VERSION 0.3.0
     DESCRIPTION "Кроссплатформенный прокси клиент UP на базе Qt 6"
     LANGUAGES CXX
 )
@@ -94,7 +94,12 @@ qt_add_qml_module(UP
         src/ui/qml/PreferencesPane.qml
         src/ui/qml/Word.qml
         src/ui/qml/UpButton.qml
-        src/ui/qml/Terrain.qml
+        src/ui/qml/NavIcon.qml
+        src/ui/qml/SideBar.qml
+        src/ui/qml/SubscriptionForm.qml
+        src/ui/qml/ActivityPage.qml
+        src/ui/qml/ServerMark.qml
+        src/ui/qml/OptionRow.qml
     RESOURCE_PREFIX "/"
     NO_RESOURCE_TARGET_PATH
 )
@@ -130,6 +135,8 @@ qt_add_resources(UP up_assets
     PREFIX "/"
     FILES "${UP_ICON_FILE}"
 )
+
+qt_add_resources(UP notices PREFIX "/" FILES LICENSES/Xray-core-MPL-2.0.txt)
 
 qt_add_resources(UP languages PREFIX "/" FILES
     languages/en.json languages/ru.json languages/de.json languages/fr.json languages/es.json

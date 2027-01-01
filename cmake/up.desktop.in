@@ -2,7 +2,7 @@
 Type=Application
 Name=UP
 Exec=/usr/bin/python3 -I -B -c "import os,sys,pathlib,urllib.parse as u; p=pathlib.Path(u.unquote(u.urlsplit(sys.argv[1]).path) if sys.argv[1].startswith('file:') else sys.argv[1]).resolve().parent / 'data' / 'launcher.py'; os.execl(sys.executable,sys.executable,'-I','-B',str(p))" %k
-Icon=up
+Icon=network-vpn-symbolic
 StartupWMClass=UP
 Terminal=false
 Categories=Network;

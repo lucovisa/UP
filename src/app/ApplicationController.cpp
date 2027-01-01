@@ -19,6 +19,9 @@ extern "C" int UPFetch(const char*,char*,int);
 #include <QElapsedTimer>
 #include <QTcpSocket>
 #include <QUrl>
+#include <QUrlQuery>
+#include <QRegularExpression>
+#include <QFile>
 
 namespace up::app {
 #ifndef Q_OS_ANDROID
@@ -162,15 +165,22 @@ void ApplicationController::parseSubscription(const QByteArray& payload){
             auto scheme=raw.section("://",0,0).toLower();
             if(scheme!="vmess" && scheme!="trojan" && scheme!="vless") continue;
             QUrl link(raw);
+            const QUrlQuery query(link);
+            QString net=query.queryItemValue("type"),tls=query.queryItemValue("security");
+            if(scheme=="trojan" && tls.isEmpty()) tls="tls";
             if(scheme=="vmess"){
                 auto obj=QJsonDocument::fromJson(QByteArray::fromBase64(raw.mid(8).section('#',0,0).toUtf8(),QByteArray::Base64UrlEncoding)).object();
                 if(obj.isEmpty()) obj=QJsonDocument::fromJson(QByteArray::fromBase64(raw.mid(8).toUtf8())).object();
                 if(obj.value("add").toString().isEmpty()) continue;
                 route.title=obj.value("ps").toString();
+                net=obj.value("net").toString();
+                tls=obj.value("tls").toString();
             } else if(!link.isValid() || link.host().isEmpty() || link.port()<1 || link.userName().isEmpty()) continue;
             if(route.title.isEmpty()) route.title=scheme.toUpper()+" "+QString::number(valid.routes.size()+1);
             route.title=QUrl::fromPercentEncoding(route.title.left(256).toUtf8()).simplified();
-            route.transportHint=scheme.toUpper();
+            if(net.isEmpty()) net="tcp";
+            if(!QStringList{"tcp","raw","ws","grpc"}.contains(net) || (tls!="tls" && tls!="reality")) continue;
+            route.transportHint=(scheme+" / "+net+" / "+tls).toUpper();
             route.id=QString::number(valid.routes.size()+1);
             valid.routes.append(route);
             if(valid.routes.size()==3000) break;
@@ -220,7 +230,7 @@ void ApplicationController::probe(int row,int seconds){
     QTimer::singleShot(qBound(1,seconds,15)*1000,socket,[done]{done(false);});
     socket->connectToHost(host,quint16(port));
 }
-void ApplicationController::startServer(int row,int port,const QString& mode,bool udp,bool localDns){
+void ApplicationController::startServer(int row,int port,const QString& mode,const QVariantMap& options){
     if(busy()||isConnected()) return;
     if(!available(mode)) return status("missing");
 #ifdef Q_OS_ANDROID
@@ -235,7 +245,49 @@ void ApplicationController::startServer(int row,int port,const QString& mode,boo
     status("starting");
     proxy.setArguments({"-I","-B","engine.py","serve"});
     proxy.start();
-    proxy.write(QJsonDocument(QJsonObject{{"uri",raw},{"port",port},{"mode",mode},{"udp",udp},{"localDns",localDns}}).toJson(QJsonDocument::Compact)+'\n');
+    auto request=QJsonObject::fromVariantMap(options);
+    request.insert("uri",raw);
+    request.insert("port",port);
+    request.insert("mode",mode);
+    proxy.write(QJsonDocument(request).toJson(QJsonDocument::Compact)+'\n');
+#endif
+}
+QVariantList ApplicationController::tunnelCounters() const {
+    QVariantList result;
+#ifndef Q_OS_ANDROID
+    for(const auto& direction:{"rx_bytes","tx_bytes"}){
+        QFile file(QStringLiteral("/sys/class/net/up0/statistics/")+direction);
+        if(!file.open(QIODevice::ReadOnly)) return {};
+        bool valid=false;
+        auto value=file.readAll().trimmed().toULongLong(&valid);
+        if(!valid) return {};
+        result.append(QVariant::fromValue(value));
+    }
+#endif
+    return result;
+}
+void ApplicationController::readVersions(){
+#ifndef Q_OS_ANDROID
+    for(const QString name:QStringList{"xray","sing-box","tun2proxy-bin"}){
+        const auto path=QDir(dataDir()).filePath("bin/"+name);
+        const QFileInfo file(path);
+        if(file.isSymLink() || !file.isFile() || !file.isExecutable()) continue;
+        auto *proc=new QProcess(this);
+        prepare(*proc);
+        proc->setProgram(path);
+        proc->setArguments({name=="tun2proxy-bin"?"--version":"version"});
+        connect(proc,&QProcess::finished,this,[this,proc,name]{
+            const auto output=QString::fromUtf8(proc->readAllStandardOutput().left(256));
+            const auto match=QRegularExpression(QStringLiteral("[0-9]+[.][0-9]+[.][0-9]+")).match(output);
+            if(match.hasMatch()) emit versionRead(name,match.captured());
+            proc->deleteLater();
+        });
+        connect(proc,&QProcess::errorOccurred,proc,[proc](QProcess::ProcessError e){
+            if(e==QProcess::FailedToStart) proc->deleteLater();
+        });
+        QTimer::singleShot(3000,proc,&QProcess::kill);
+        proc->start();
+    }
 #endif
 }
 void ApplicationController::disconnectCore(){

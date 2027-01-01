@@ -6,12 +6,12 @@ import QtCore
 ApplicationWindow {
     id: win
     property bool mobile: false
-    width: mobile?390:1120
-    height: mobile?790:730
+    width: mobile?390:1000
+    height: mobile?790:698
     minimumWidth: mobile?280:600
     minimumHeight: mobile?320:450
     visible:true
-    title:"UP"
+    title:"UP "+Qt.application.version
     font.pixelSize:14
     color:bg
     readonly property var api: upApp
@@ -25,6 +25,8 @@ ApplicationWindow {
         property string language:"auto"
         property string theme:"auto"
         property string subscriptionUrl:""
+        property string subscriptionName:""
+        property bool conceal:false
     }
     Settings {
         id:options
@@ -39,7 +41,8 @@ ApplicationWindow {
         property string mode:"proxy"
         property bool localDns:false
         property bool udp:false
-        property bool landscape:true
+        property bool mux:false
+        property int ip:0
         property bool dense:false
         property bool showProtocol:true
         property bool sortNames:false
@@ -51,21 +54,23 @@ ApplicationWindow {
         property bool autoProbe:false
         property int timeout:4
     }
-    readonly property bool compact:mobile || width<824
-    readonly property int gutter:width<500?18:width<940?24:32
+    readonly property bool compact:mobile || width<760
+    readonly property int gutter:width<500?13:24
     readonly property bool dark:prefs.theme==="dark" || (prefs.theme!=="light" && platformHints.colorScheme!==Qt.ColorScheme.Light)
     readonly property string localeCode:prefs.language==="auto"?systemLanguageName.split(/[-_]/)[0].toLowerCase():prefs.language
     readonly property var dict:catalogs[localeCode]||catalogs.en
     function t(key){return dict[key]||catalogs.en[key]||key}
-    readonly property color bg:dark?"#121a19":"#f1f3ee"
-    readonly property color side:dark?"#182220":"#fafaf5"
-    readonly property color layer:dark?"#25332f":"#e6ebe4"
-    readonly property color tint:dark?"#203f36":"#daeae2"
-    readonly property color edge:dark?"#32413c":"#d1dad2"
-    readonly property color ink:dark?"#f1f4ec":"#142b25"
-    readonly property color sub:dark?"#acbdb6":"#52665e"
-    readonly property color accent:dark?"#92dabc":"#15654f"
-    readonly property color contrastInk:dark?"#102d23":"#f4fcf6"
+    readonly property color bg:dark?"#181818":"#f5f5f7"
+    readonly property color side:dark?"#202020":"#edeef2"
+    readonly property color rowBg:dark?"#272727":"#ffffff"
+    readonly property color panel:dark?"#363636":"#e6e7ea"
+    readonly property color layer:dark?"#454545":"#dcdde4"
+    readonly property color tint:dark?"#474747":"#dedcf4"
+    readonly property color edge:dark?"#464646":"#cccdd4"
+    readonly property color ink:dark?"#f7f7f8":"#15161b"
+    readonly property color sub:dark?"#b6b6bc":"#575963"
+    readonly property color accent:dark?"#8074ff":"#6558db"
+    readonly property color contrastInk:"#ffffff"
     palette.window:side
     palette.windowText:ink
     palette.text:ink
@@ -73,16 +78,16 @@ ApplicationWindow {
     palette.button:layer
     palette.base:layer
     palette.placeholderText:sub
-    palette.highlight:dark?"#296b58":"#166850"
+    palette.highlight:"#6558db"
     palette.highlightedText:"#f5f8f6"
     readonly property bool locked:api.connected||api.busy
     readonly property bool updating:["checking","downloading"].includes(api.updateState)
     readonly property string mode:mobile||!["xray","sing","tun2proxy"].includes(options.mode)?"proxy":options.mode
-    readonly property string modeLabel:mode==="proxy"?t("proxy")+"    /    SOCKS5":"TUN    /    "+modeName(mode)
+    readonly property string modeLabel:mode==="proxy"?t("proxy")+"   /   SOCKS5": "TUN  -  "+modeName(mode)
     function modeName(key){return ({"proxy":t("proxy"),"tun":"TUN","xray":"Xray TUN","sing":"Sing-box","tun2proxy":"tun2proxy"})[key]}
     function hasHelper(key){return api.updateState!=="downloading" && api.available(key)}
     readonly property bool ready:mode==="proxy"||mode==="xray"||hasHelper(mode)
-    property int tab:0
+    property int tab:mobile?0:1
     property int selected:-1
     property int latency:-1
     property string server:""
@@ -90,11 +95,68 @@ ApplicationWindow {
     property string activeUrl:prefs.subscriptionUrl
     property string pending:""
     property bool remember:false
+    property string name:prefs.subscriptionName
+    property bool hideDetails:prefs.conceal
+    property bool userLoad:false
+    property string pendingName:""
+    property bool pendingHidden:false
     property int seconds:0
+    property double started:0
+    property double lastSample:0
+    property var samples:[]
+    property var totals:[]
+    property var rates:[]
+    property var versions:({})
+    property var events:[]
+    property string lastState:""
+    property string licenseText:upLicense
+    property string device:upDevice
+    readonly property string notice:{
+        if(!["idle","online"].includes(api.state))return t(api.state)
+        if(opts.notify && ["available","updated"].includes(api.updateState))return t(api.updateState)
+        if(!ready)return t("missing")
+        if(mode!=="proxy" && !api.connected)return t("tunNote")
+        return ""
+    }
+    function note(group,key){
+        events=[{time:Qt.formatDateTime(new Date(),"dd.MM hh:mm:ss"),group:group,key:key}].concat(events.slice(0,249))
+    }
+    function sample(){
+        seconds=Math.floor((Date.now()-started)/1000)
+        if(mode==="proxy")return
+        let now=api.tunnelCounters()
+        if(now.length===2 && samples.length===2){
+            const r=[Math.max(0,now[0]-samples[0]),Math.max(0,now[1]-samples[1])]
+            totals=[totals[0]+r[0],totals[1]+r[1]]
+            const elapsedMs=Math.max(1,Date.now()-lastSample)
+            rates=r.map(v=>v*1000/elapsedMs)
+        } else {totals=now.length===2?[0,0]:[];rates=[]}
+        lastSample=Date.now()
+        samples=now
+    }
+    function flag(title){
+        const chars=title.trim()
+        if(chars.length<4)return ""
+        const a=chars.codePointAt(0)-127462,b=chars.codePointAt(2)-127462
+        if(a<0||b<0||a>25||b>25)return ""
+        const code=String.fromCharCode(a+65,b+65)
+        return ["NL","RU","DE","FR","IT","UA","PL","AT","JP","SE","FI","NO","US"].includes(code)?code:""
+    }
+    function cleanTitle(title){return flag(title)?title.trim().slice(4).trim():title}
+    function reset(){
+        if(locked || updating)return
+        forget()
+        prefs.theme="auto";prefs.language="auto";prefs.sync()
+        const defaults={port:10808,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,mux:false,ip:0,dense:false,showProtocol:true,sortNames:false,hideHost:false,onLaunch:false,hours:0,showLatency:true,autoProbe:false,timeout:4}
+        for(let key in defaults)options[key]=defaults[key]
+        options.sync()
+        events=[];samples=[];totals=[];rates=[];started=0;seconds=0
+        tab=1
+    }
     property double lastFetch:Date.now()
     property bool hasNodes:false
     property string previous:""
-    readonly property string elapsed:Math.floor(seconds/3600)+":"+String(Math.floor(seconds/60)%60).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0")
+    readonly property string elapsed:String(Math.floor(seconds/3600)).padStart(2,"0")+":"+String(Math.floor(seconds/60)%60).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0")
     function ms(v){return v===-1?"":v===-3?"…":v<0?"TCP ×":v+" ms"}
     function measure(){
         if(selected>=0){latency=-3;api.probe(selected,options.timeout)}
@@ -104,23 +166,24 @@ ApplicationWindow {
         server=name
         scheme=protocol
         latency=ms
-        tab=0
+        tab=compact?0:1
         if(options.autoProbe && options.showLatency)measure()
     }
     function openSettings(section){settings.category=section;tab=2}
     function openLink(){
-        entry.text=activeUrl
-        keep.checked=!!prefs.subscriptionUrl
-        modal.open()
+        if(!locked)form.begin()
     }
-    function fetch(url,save){
+    function fetch(url,save,aliasName,hidden,manual){
         if(locked)return
         lastFetch=Date.now()
         pending=url.trim()
+        pendingName=aliasName.trim()
+        pendingHidden=hidden
         remember=save
+        userLoad=manual
         api.fetchSubscription(pending)
     }
-    function refresh(){if(activeUrl)fetch(activeUrl,!!prefs.subscriptionUrl)}
+    function refresh(){if(activeUrl)fetch(activeUrl,!!prefs.subscriptionUrl,name,hideDetails,false)}
     function resetServer(){selected=-1;server="";scheme="";latency=-1;servers.clear()}
     function forget(){
         if(locked)return
@@ -131,18 +194,18 @@ ApplicationWindow {
         pending=""
         hasNodes=false
         resetServer()
-        entry.clear()
+        name="";hideDetails=false;prefs.conceal=false;prefs.subscriptionName="";prefs.sync()
     }
     function action(){
         if(api.connected)api.disconnectCore()
-        else if(selected<0 && !hasNodes){if(activeUrl)refresh();else {tab=1;servers.focusLink()}}
+        else if(selected<0 && !hasNodes){if(activeUrl)refresh();else openLink()}
         else if(selected<0){tab=1;servers.focusSearch()}
         else if(!ready)openSettings("connection")
-        else api.startServer(selected,options.port,mode,options.udp,options.localDns)
+        else api.startServer(selected,options.port,mode,{udp:options.udp,localDns:options.localDns,mux:options.mux,ip:["auto","IPv4","IPv6"][options.ip]})
     }
     function schedule(){
         const now=Date.now()
-        if(!locked && !modal.opened && activeUrl && options.hours>0 && now-lastFetch>=options.hours*3600000)refresh()
+        if(!locked && !form.visible && activeUrl && options.hours>0 && now-lastFetch>=options.hours*3600000)refresh()
         if(!mobile && options.days>0 && !updating &&
            (options.lastCheck>now || now-options.lastCheck>=86400000*options.days) &&
            (options.lastAttempt>now || now-options.lastAttempt>=3600000)){
@@ -152,19 +215,34 @@ ApplicationWindow {
         }
     }
     Component.onCompleted:{
+        note("main","opened")
         api.sortNames(options.sortNames)
         if(options.onLaunch && prefs.subscriptionUrl)refresh()
         schedule()
     }
     Timer {interval:60000;running:true;repeat:true;onTriggered:win.schedule()}
-    Timer {interval:1000;running:win.api.connected;repeat:true;onTriggered:win.seconds++}
+    Timer {interval:1000;running:win.api.connected;repeat:true;onTriggered:win.sample()}
     Connections {
         target:win.api
         function onMeasured(row,ms){if(win.selected===row)win.latency=ms}
+        function onVersionRead(name,value){
+            let next=Object.assign({},win.versions)
+            next[name]=value
+            win.versions=next
+        }
         function onChanged(){
-            if(!win.api.connected)win.seconds=0
+            const s=win.api.state
+            if(s!==win.lastState){
+                win.lastState=s
+                win.note(["loading","badUrl","networkError","empty"].includes(s)?"subscription":win.mode==="proxy"?"core":"tunnel",s)
+                if(s==="online"){
+                    win.started=Date.now();win.samples=[];win.totals=[];win.rates=[]
+                    win.sample()
+                }else win.rates=[]
+            }
             if(win.previous===win.api.updateState)return
             win.previous=win.api.updateState
+            if(win.previous)win.note("core",win.previous)
             if(["available","updated","current"].includes(win.previous)){
                 options.lastCheck=Date.now()
                 options.sync()
@@ -173,116 +251,48 @@ ApplicationWindow {
         function onLoaded(){
             win.activeUrl=win.pending
             win.hasNodes=true
+            win.name=win.pendingName
+            win.hideDetails=win.pendingHidden
             appearance.subscriptionUrl=win.remember?win.pending:""
+            appearance.subscriptionName=win.remember?win.name:""
+            appearance.conceal=win.remember&&win.hideDetails
             appearance.sync()
             win.resetServer()
-            if(modal.opened || win.tab!==2)win.tab=1
-            modal.close()
-            entry.clear()
+            win.note("subscription","loaded")
+            if(win.userLoad||win.tab<2)win.tab=1
+            form.dismiss()
         }
     }
+    onTabChanged:if(tab===5 && api)api.readVersions()
+    Shortcut {sequence:"Ctrl+R";enabled:win.tab===4 && !form.visible;onActivated:activity.report()}
+    Shortcut {sequence:"Escape";onActivated:{if(form.visible)form.dismiss();else win.tab=1}}
     Rectangle {
         id:screen
         anchors.fill:parent
         color:win.bg
-        Rectangle {
-            id:nav
-            width:parent.width
-            height:win.compact?58:70
-            color:win.side
-            Rectangle {anchors.bottom:parent.bottom;height:1;width:parent.width;color:win.edge}
-            RowLayout {
-                anchors.fill:parent
-                anchors.leftMargin:win.compact?8:win.gutter
-                anchors.rightMargin:win.compact?8:win.gutter
-                spacing:win.compact?0:12
-                Image {visible:!win.compact;source:"qrc:/up.png";Layout.preferredWidth:36;Layout.preferredHeight:36}
-                Word {visible:!win.compact;text:"UP";font.pixelSize:23;font.bold:true;Layout.rightMargin:36}
-                Repeater {
-                    model:win.compact?[0,1,2]:[0,2]
-                    delegate:AbstractButton {
-                        id:link
-                        required property int modelData
-                        property bool current:win.tab===modelData || (!win.compact && modelData===0 && win.tab===1)
-                        Layout.fillHeight:true
-                        Layout.fillWidth:win.compact
-                        Layout.preferredWidth:win.compact?1:tabLabel.implicitWidth+34
-                        Layout.minimumWidth:0
-                        text:win.t(["home","servers","settings"][modelData])
-                        onClicked:win.tab=modelData
-                        contentItem:Word {
-                            id:tabLabel
-                            text:link.text
-                            font.pixelSize:win.compact?13:15
-                            fontSizeMode:Text.HorizontalFit
-                            minimumPixelSize:10
-                            font.weight:Font.DemiBold
-                            color:link.current?win.ink:win.sub
-                            horizontalAlignment:Text.AlignHCenter
-                        }
-                        background:Item {
-                            Rectangle {visible:link.current||link.visualFocus;anchors.bottom:parent.bottom;width:parent.width;height:3;color:win.accent}
-                        }
-                    }
-                }
-                Item {visible:!win.compact;Layout.fillWidth:true}
-                Word {visible:!win.compact;text:win.modeLabel;color:win.sub;Layout.maximumWidth:220}
-            }
-        }
+        SideBar {id:rail;app:win;height:parent.height;enabled:!form.visible}
         Item {
-            y:nav.height
-            width:parent.width
-            height:parent.height-y
-            ConnectionPane {
-                id:connection
-                app:win
-                visible:win.tab!==2 && (!win.compact || win.tab===0)
-                width:win.compact?parent.width:Math.round(parent.width*.485)
-                height:parent.height
-            }
+            enabled:!form.visible
+            x:rail.width
+            width:parent.width-x
+            height:parent.height
             ServerPane {
                 id:servers
                 app:win
-                visible:win.tab!==2 && (!win.compact || win.tab===1)
-                x:win.compact?0:connection.width
+                visible:win.tab===1
+                width:win.compact?parent.width:Math.round(parent.width*.5)
+                height:parent.height
+            }
+            ConnectionPane {
+                app:win
+                visible:win.tab===0||(!win.compact && win.tab===1)
+                x:servers.visible?servers.width:0
                 width:parent.width-x
                 height:parent.height
             }
             PreferencesPane {id:settings;app:win;visible:win.tab===2;anchors.fill:parent}
+            ActivityPage {id:activity;app:win;visible:win.tab>=3;anchors.fill:parent}
         }
-    }
-    Popup {
-        id:modal
-        modal:true
-        focus:true
-        anchors.centerIn:Overlay.overlay
-        padding:20
-        width:Math.min(win.width-24,450)
-        background:Rectangle {color:win.side;radius:6;border.color:win.edge}
-        onOpened:entry.forceActiveFocus()
-        onClosed:entry.clear()
-        contentItem:ColumnLayout {
-            spacing:12
-            RowLayout {
-                Word {Layout.fillWidth:true;text:win.t("add");font.pixelSize:18;font.bold:true}
-                UpButton {app:win;quiet:true;text:"×";implicitWidth:40;Accessible.name:win.t("close");onClicked:modal.close()}
-            }
-            Word {Layout.fillWidth:true;wrapMode:Text.Wrap;color:win.sub;text:win.t("hint")}
-            TextField {
-                id:entry
-                Layout.fillWidth:true
-                implicitHeight:44
-                placeholderText:"https://"
-                echoMode:TextInput.Password
-                inputMethodHints:Qt.ImhSensitiveData|Qt.ImhNoPredictiveText
-                onAccepted:win.fetch(text,keep.checked)
-            }
-            RowLayout {
-                CheckBox {id:keep;Accessible.name:win.t("remember")}
-                Word {Layout.fillWidth:true;wrapMode:Text.Wrap;text:win.t("remember");font.pixelSize:12}
-            }
-            Word {Layout.fillWidth:true;wrapMode:Text.Wrap;visible:win.api.state!=="idle";text:win.t(win.api.state);color:win.sub}
-            UpButton {app:win;primary:true;Layout.fillWidth:true;text:win.t("load");enabled:!win.locked && !!entry.text.trim();onClicked:win.fetch(entry.text,keep.checked)}
-        }
+        SubscriptionForm {id:form;app:win;visible:false;anchors.fill:parent}
     }
 }

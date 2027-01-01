@@ -29,13 +29,16 @@ public:
     Q_INVOKABLE void downloadHelper(const QString& mode);
     Q_INVOKABLE void sortNames(bool enabled){ filtered.sort(enabled?0:-1); }
     Q_INVOKABLE void fetchSubscription(const QString& url);
-    Q_INVOKABLE void startServer(int row,int port,const QString& mode,bool udp,bool localDns);
+    Q_INVOKABLE void startServer(int row,int port,const QString& mode,const QVariantMap& options);
     Q_INVOKABLE void disconnectCore();
     Q_INVOKABLE void checkCore(bool install);
     Q_INVOKABLE void forget();
+    Q_INVOKABLE QVariantList tunnelCounters() const;
+    Q_INVOKABLE void readVersions();
     Q_INVOKABLE void probe(int row,int seconds);
 
 signals:
+    void versionRead(const QString& name,const QString& value);
     void measured(int row,int latency);
     void changed();
     void loaded();

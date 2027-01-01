@@ -27,6 +27,13 @@ class Modes(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.config(mode="invalid")
 
+    def test_client_options(self):
+        for config in engine.formats(self.config(ip="IPv6",mux=True)):
+            outbound=config["outbounds"][0]
+            self.assertTrue(outbound["mux"]["enabled"])
+            self.assertEqual(outbound["streamSettings"]["sockopt"]["domainStrategy"],"UseIPv6")
+        self.assertNotIn("mux",self.config()["outbounds"][0])
+
     def test_dns(self):
         self.assertNotIn('dns',self.config(mode='xray'))
         for config in engine.formats(self.config(mode='xray',localDns=True)):

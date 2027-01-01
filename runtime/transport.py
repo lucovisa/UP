@@ -15,6 +15,12 @@ def configure(config, request):
     mode = request.get('mode','proxy')
     if mode not in MODES:
         raise ValueError()
+    outbound=config['outbounds'][0]
+    if request.get('mux') is True:
+        outbound['mux']=dict(enabled=True,concurrency=8)
+    ip=request.get('ip','auto')
+    if ip in ('IPv4','IPv6'):
+        outbound['streamSettings']['sockopt']=dict(domainStrategy='Use'+ip)
     local = request.get('localDns') is True
     inbound = config['inbounds'][0]
     inbound['settings']['udp'] = mode != 'proxy' or request.get('udp') is True

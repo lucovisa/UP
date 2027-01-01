@@ -150,7 +150,9 @@ jobs:
           chmod +x UP/data/bin/UP
 
           install -m755 build/xray UP/data/bin/xray
-          cp runtime/*.py build/Xray-LICENSE UP/data/
+          cp runtime/*.py UP/data/
+          test ! -f UP/data/Xray-LICENSE
+          sed -i "s|^ICON_DATA = .*|ICON_DATA = '$(base64 -w0 build/generated/up.png)'|" UP/data/launcher.py
           mkdir -p UP/data/languages
           if [ -d languages ]; then
             find languages -maxdepth 1 -type f -name '*.json' -exec cp -t UP/data/languages/ {} +
@@ -441,6 +443,9 @@ jobs:
           test "$(find "${APP_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')" = "cache data "
           test ! -e "${APP_DIR}/cache/up.png"
           cmp cmake/up.desktop.in "${APP_DIR}/UP.desktop"
+          "${APP_DIR}/data/UP" --prepare-desktop
+          test -s "${APP_DIR}/data/up.ico"
+          grep -Fx "Icon=${APP_DIR}/data/up.ico" "${APP_DIR}/UP.desktop"
           desktop-file-validate "${APP_DIR}/UP.desktop"
           grep -q '^theme=auto' "${APP_DIR}/data/config/UP/UP.conf"
           grep -q '^language=auto' "${APP_DIR}/data/config/UP/UP.conf"
@@ -487,7 +492,8 @@ jobs:
           cp -r "$src" "$RUNNER_TEMP/xray-src"
           chmod -R u+w "$RUNNER_TEMP/xray-src"
           mkdir -p build-android android/assets "$RUNNER_TEMP/xray-src/upmobile"
-          cp "$src/LICENSE" android/assets/Xray-LICENSE
+          cp "$src/LICENSE" LICENSES/Xray-core-MPL-2.0.txt
+          echo "Xray-core ${src##*@}"
           cp runtime/android.go "$RUNNER_TEMP/xray-src/upmobile/"
           cd "$RUNNER_TEMP/xray-src"
           export CGO_ENABLED=1 GOOS=android GOARCH=arm64
