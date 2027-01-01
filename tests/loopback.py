@@ -1,4 +1,3 @@
-"""Exercise the release binary without contacting an external proxy"""
 import secrets
 import socket
 import struct
@@ -46,14 +45,20 @@ def main(binary):
     with ExitStack() as stack:
         tmp=stack.enter_context(tempfile.TemporaryDirectory())
         endpoint=stack.enter_context(listen())
+        target_port=endpoint.getsockname()[1]
         with listen() as a,listen() as b:
             front=a.getsockname()[1]
             relay=b.getsockname()[1]
         password=secrets.token_hex(18)
+        # Allow only the local test endpoint
+        firewall=[
+            dict(action='allow',network='tcp',ip=['127.0.0.1/32'],port=target_port),
+            dict(action='block'),
+        ]
         server=dict(log=dict(loglevel='none'),
                     inbounds=[dict(listen='127.0.0.1',port=relay,protocol='shadowsocks',
                                    settings=dict(method='aes-128-gcm',password=password,network='tcp'))],
-                    outbounds=[dict(protocol='freedom')])
+                    outbounds=[dict(protocol='freedom',settings=dict(firewall=firewall))])
         client=engine.profile(f'ss://aes-128-gcm:{password}@127.0.0.1:{relay}',front)
         def run(cfg):
             path,fd=stack.enter_context(engine.config_file(cfg,tmp))
@@ -64,7 +69,7 @@ def main(binary):
         sock=stack.enter_context(connect(front,proxy))
         sock.sendall(b'\x05\x01\x00')
         assert receive(sock,2)==b'\x05\x00'
-        sock.sendall(b'\x05\x01\x00\x01\x7f\x00\x00\x01'+struct.pack('!H',endpoint.getsockname()[1]))
+        sock.sendall(b'\x05\x01\x00\x01\x7f\x00\x00\x01'+struct.pack('!H',target_port))
         header=receive(sock,4)
         assert header[:2]==b'\x05\x00'
         receive(sock, {1:4,4:16}[header[3]]+2)
