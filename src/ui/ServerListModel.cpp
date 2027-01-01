@@ -25,8 +25,6 @@ QVariant ServerListModel::data(const QModelIndex& index, int role) const {
         return item.title;
     case TransportHintRole:
         return item.transportHint;
-    case RawUriRole:
-        return item.rawUriOrJson;
     case LatencyMsRole:
         return item.latencyMs;
     default:
@@ -39,7 +37,6 @@ QHash<int, QByteArray> ServerListModel::roleNames() const {
         {IdRole, "serverId"},
         {TitleRole, "title"},
         {TransportHintRole, "transportHint"},
-        {RawUriRole, "rawUri"},
         {LatencyMsRole, "latencyMs"}
     };
 }

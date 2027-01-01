@@ -5,6 +5,10 @@
 #include <QProcess>
 #endif
 #include <QTimer>
+#include <QPointer>
+#include <QTcpSocket>
+#include <QSortFilterProxyModel>
+#include <QVariantMap>
 
 namespace up::app {
 class ApplicationController : public QObject {
@@ -13,20 +17,26 @@ class ApplicationController : public QObject {
     Q_PROPERTY(QString state MEMBER state NOTIFY changed)
     Q_PROPERTY(QString updateState MEMBER updateState NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
-    Q_PROPERTY(up::ui::ServerListModel* serversModel READ serversModel CONSTANT)
+    Q_PROPERTY(QAbstractItemModel* serversModel READ serversModel CONSTANT)
 public:
     explicit ApplicationController(QObject* parent=nullptr);
     ~ApplicationController() override;
     bool isConnected() const { return state=="online"; }
     bool busy() const { return state=="loading" || state=="starting" || state=="stopping"; }
-    up::ui::ServerListModel* serversModel(){ return &model; }
+    QAbstractItemModel* serversModel(){ return &filtered; }
+    Q_INVOKABLE void search(const QString& text){ filtered.setFilterFixedString(text.trimmed()); }
+    Q_INVOKABLE bool available(const QString& mode) const;
+    Q_INVOKABLE void downloadHelper(const QString& mode);
+    Q_INVOKABLE void sortNames(bool enabled){ filtered.sort(enabled?0:-1); }
     Q_INVOKABLE void fetchSubscription(const QString& url);
-    Q_INVOKABLE void startServer(int row,int port);
+    Q_INVOKABLE void startServer(int row,int port,const QString& mode,bool udp,bool localDns);
     Q_INVOKABLE void disconnectCore();
     Q_INVOKABLE void checkCore(bool install);
     Q_INVOKABLE void forget();
-    Q_INVOKABLE void probe(int row);
+    Q_INVOKABLE void probe(int row,int seconds);
+
 signals:
+    void measured(int row,int latency);
     void changed();
     void loaded();
 private:
@@ -34,6 +44,8 @@ private:
     void status(const QString& value){ state=value; emit changed(); }
     QString state="idle",updateState;
     up::ui::ServerListModel model;
+    QSortFilterProxyModel filtered;
+    QPointer<QTcpSocket> pendingProbe;
 #ifndef Q_OS_ANDROID
     QNetworkAccessManager network;
     QProcess proxy,updater;

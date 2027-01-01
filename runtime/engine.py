@@ -6,6 +6,8 @@ from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, HTTP
 
 ROOT = Path(__file__).resolve().parent
 CORE = ROOT/'bin'/'xray'
+sys.path.insert(0,str(ROOT))
+import transport
 
 def profile(uri, port):
     link = urlsplit(uri)
@@ -58,7 +60,7 @@ def formats(config):
     else:
         peer = settings['vnext'][0].copy()
         peer.update(peer.pop('users')[0])
-    yield dict(config,outbounds=[dict(outbound,settings=peer)])
+    yield dict(config,outbounds=[dict(outbound,settings=peer)]+config["outbounds"][1:])
     yield config
 
 @contextmanager
@@ -91,38 +93,8 @@ def checked_config(binary,config,diagnose=False):
     raise failure
 
 def serve(request):
-    config = checked_config(CORE,profile(request['uri'],request['port']))
-    address = ('127.0.0.1',request['port'])
-    with socket.socket() as test:
-        test.bind(address)
-    with config_file(config,CORE.parent) as (path,fd), subprocess.Popen(
-            [CORE,'run','-c',path],pass_fds=(fd,),stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as child:
-        try:
-            for _ in range(100):
-                if child.poll() is not None:
-                    return 4
-                try:
-                    with socket.create_connection(address,.25) as client:
-                        client.sendall(b'\x05\x01\x00')
-                        if client.recv(2)==b'\x05\x00' and child.poll() is None:
-                            print('ready',flush=True)
-                            import select
-                            while child.poll() is None:
-                                if select.select([sys.stdin],[],[],.3)[0]:
-                                    return 0
-                            return 4
-                except OSError:
-                    pass
-                time.sleep(.05)
-            return 4
-        finally:
-            if child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(2)
-                except subprocess.TimeoutExpired:
-                    child.kill()
+    config = transport.configure(profile(request['uri'],request['port']), request)
+    return transport.run(request,CORE,checked_config(CORE,config),config_file)
 
 API = 'https://api.github.com/repos/XTLS/Xray-core/releases/latest'
 ASSET = 'Xray-linux-64.zip'
@@ -214,6 +186,10 @@ if __name__=='__main__':
     try:
         if sys.argv[1]=='serve':
             sys.exit(serve(json.loads(sys.stdin.buffer.readline())))
+        if sys.argv[1] in ('sing','tun2proxy'):
+            import helpers
+            print(helpers.install(sys.argv[1],ROOT,download))
+            sys.exit(0)
         if sys.argv[1] not in ('install','check'):
             sys.exit(2)
         print(update(sys.argv[1]=='install'))

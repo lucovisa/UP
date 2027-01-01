@@ -104,6 +104,7 @@ int main(int argc, char* argv[])
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("UP"));
+    app.setApplicationVersion(QStringLiteral("0.2.0"));
     app.setOrganizationName(QStringLiteral("UP"));
     app.setApplicationDisplayName(QStringLiteral("UP"));
     QSettings::setDefaultFormat(QSettings::IniFormat);

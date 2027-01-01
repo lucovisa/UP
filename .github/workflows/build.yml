@@ -117,6 +117,7 @@ jobs:
         env:
           UP_BUILD_TOKEN: ${{ github.token }}
         run: |
+          python3 -I -B tests/test_modes.py
           python3 -I -B tests/bootstrap.py
           unset UP_BUILD_TOKEN
           python3 -I -B tests/runtime_test.py build/xray
@@ -305,7 +306,6 @@ jobs:
           EOF
           chmod +x UP/data/UP
           cp cmake/up.desktop.in UP/UP.desktop
-          printf 'X-UP-Icon=%s\n' "$(base64 -w0 build/generated/up.png)" >> UP/UP.desktop
           desktop-file-validate UP/UP.desktop
           find UP/data/qml -type f \( -iname '*.svg' -o -iname '*.png' \) -delete
           chmod +x UP/UP.desktop
@@ -439,7 +439,8 @@ jobs:
           test -d "${APP_DIR}/cache"
           test -f "${APP_DIR}/UP.desktop"
           test "$(find "${APP_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')" = "cache data "
-          test -s "${APP_DIR}/cache/up.png"
+          test ! -e "${APP_DIR}/cache/up.png"
+          cmp cmake/up.desktop.in "${APP_DIR}/UP.desktop"
           desktop-file-validate "${APP_DIR}/UP.desktop"
           grep -q '^theme=auto' "${APP_DIR}/data/config/UP/UP.conf"
           grep -q '^language=auto' "${APP_DIR}/data/config/UP/UP.conf"

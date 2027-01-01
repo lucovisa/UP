@@ -24,7 +24,6 @@ public:
         IdRole = Qt::UserRole + 1,
         TitleRole,
         TransportHintRole,
-        RawUriRole,
         LatencyMsRole
     };
 
@@ -36,7 +35,7 @@ public:
 
     void setFromSubscription(const up::subscriptions::SubscriptionDocument& doc);
     void updateLatency(const QString& id, int latencyMs);
-    Q_INVOKABLE QString rawAt(int row) const;
+    QString rawAt(int row) const;
     QList<ServerItem> items() const;
 
 private:

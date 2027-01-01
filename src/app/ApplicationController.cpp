@@ -1,4 +1,5 @@
 #include "ApplicationController.hpp"
+#include "ModeTypes.hpp"
 #ifdef Q_OS_ANDROID
 #include "AndroidProxy.hpp"
 #include <QtConcurrent/QtConcurrentRun>
@@ -11,6 +12,7 @@ extern "C" int UPFetch(const char*,char*,int);
 #include <QProcessEnvironment>
 #endif
 #include <QDir>
+#include <QFileInfo>
 #include <QNetworkReply>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -33,6 +35,11 @@ static void prepare(QProcess& p){
 
 #endif
 ApplicationController::ApplicationController(QObject* parent):QObject(parent){
+    filtered.setSourceModel(&model);
+    filtered.setFilterRole(up::ui::ServerListModel::TitleRole);
+    filtered.setFilterCaseSensitivity(Qt::CaseInsensitive);
+    filtered.setSortRole(up::ui::ServerListModel::TitleRole);
+    filtered.setSortCaseSensitivity(Qt::CaseInsensitive);
 #ifndef Q_OS_ANDROID
     prepare(proxy);
     prepare(updater);
@@ -42,7 +49,7 @@ ApplicationController::ApplicationController(QObject* parent):QObject(parent){
         if(proxy.readAllStandardOutput().trimmed()=="ready" && state=="starting") status("online");
     });
     connect(&proxy,&QProcess::finished,this,[this](int code,QProcess::ExitStatus){
-        status(state=="stopping" ? "idle" : code==3 ? "unsupported" : "failed");
+        status(state=="stopping" ? "idle" : code==5 ? "tunError" : code==6 ? "missing" : code==3 ? "unsupported" : "failed");
     });
     connect(&proxy,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
         if(e==QProcess::FailedToStart) status("failed");
@@ -76,6 +83,30 @@ void ApplicationController::checkCore(bool install){
     emit changed();
     watchdog.start(120000);
     updater.setArguments({"-I","-B","engine.py",install?"install":"check"});
+    updater.start();
+#endif
+}
+bool ApplicationController::available(const QString& mode) const {
+    const auto selected=parseMode(mode);
+    if(selected==Mode::Proxy) return true;
+#ifndef Q_OS_ANDROID
+    if(selected==Mode::XrayTun) return true;
+    const auto path=helperPath(selected);
+    if(path.isEmpty()) return false;
+    QFileInfo file(QDir(dataDir()).filePath(path));
+    return file.isFile() && !file.isSymLink() && file.isExecutable();
+#else
+    return false;
+#endif
+}
+void ApplicationController::downloadHelper(const QString& mode){
+#ifndef Q_OS_ANDROID
+    if(busy()||isConnected()||updater.state()!=QProcess::NotRunning) return;
+    if(helperPath(parseMode(mode)).isEmpty()) return;
+    updateState="downloading";
+    emit changed();
+    watchdog.start(120000);
+    updater.setArguments({"-I","-B","engine.py",mode});
     updater.start();
 #endif
 }
@@ -127,6 +158,7 @@ void ApplicationController::parseSubscription(const QByteArray& payload){
         subscriptions::SubscriptionDocument valid;
         for(auto route:doc.routes){
             auto raw=route.rawUriOrJson;
+            if(raw.size()>16384) continue;
             auto scheme=raw.section("://",0,0).toLower();
             if(scheme!="vmess" && scheme!="trojan" && scheme!="vless") continue;
             QUrl link(raw);
@@ -149,7 +181,13 @@ void ApplicationController::parseSubscription(const QByteArray& payload){
         status("idle");
         emit loaded();
 }
-void ApplicationController::probe(int row){
+void ApplicationController::probe(int row,int seconds){
+    if(pendingProbe) {
+        pendingProbe->setProperty("done",true);
+        pendingProbe->abort();
+        pendingProbe->deleteLater();
+        pendingProbe=nullptr;
+    }
     auto raw=model.rawAt(row);
     QUrl url(raw);
     QString host=url.host();
@@ -160,37 +198,44 @@ void ApplicationController::probe(int row){
         host=obj.value("add").toString();
         port=obj.value("port").toVariant().toInt();
     }
-    if(host.isEmpty()||port<1||port>65535) return;
+    if(host.isEmpty()||port<1||port>65535){emit measured(row,-2);return;}
     auto *socket=new QTcpSocket(this);
+    pendingProbe=socket;
     QElapsedTimer clock;
     clock.start();
     auto done=[this,socket,clock,row,epoch=generation](bool ok){
-        if(socket->property("done").toBool()) return;
+        if(socket!=pendingProbe.data() || socket->property("done").toBool()) return;
         socket->setProperty("done",true);
-        if(epoch==generation) model.updateLatency(QString::number(row+1),ok?int(clock.elapsed()):-2);
+        pendingProbe=nullptr;
+        if(epoch==generation){
+            const int ms=ok?int(clock.elapsed()):-2;
+            model.updateLatency(QString::number(row+1),ms);
+            emit measured(row,ms);
+        }
         socket->abort();
         socket->deleteLater();
     };
     connect(socket,&QTcpSocket::connected,socket,[done]{done(true);});
     connect(socket,&QTcpSocket::errorOccurred,socket,[done]{done(false);});
-    QTimer::singleShot(4000,socket,[done]{done(false);});
+    QTimer::singleShot(qBound(1,seconds,15)*1000,socket,[done]{done(false);});
     socket->connectToHost(host,quint16(port));
 }
-void ApplicationController::startServer(int row,int port){
-#ifdef Q_OS_ANDROID
+void ApplicationController::startServer(int row,int port,const QString& mode,bool udp,bool localDns){
     if(busy()||isConnected()) return;
+    if(!available(mode)) return status("missing");
+#ifdef Q_OS_ANDROID
     auto config=androidConfig(model.rawAt(row),port);
     if(config.isEmpty()) return status("unsupported");
     status("starting");
     status(UPStart(config.constData()) ? "online" : "failed");
 #else
-    if(busy()||isConnected()||proxy.state()!=QProcess::NotRunning) return;
+    if(proxy.state()!=QProcess::NotRunning) return;
     auto raw=model.rawAt(row);
     if(raw.isEmpty()||port<1024||port>65535) return status("failed");
     status("starting");
     proxy.setArguments({"-I","-B","engine.py","serve"});
     proxy.start();
-    proxy.write(QJsonDocument(QJsonObject{{"uri",raw},{"port",port}}).toJson(QJsonDocument::Compact)+'\n');
+    proxy.write(QJsonDocument(QJsonObject{{"uri",raw},{"port",port},{"mode",mode},{"udp",udp},{"localDns",localDns}}).toJson(QJsonDocument::Compact)+'\n');
 #endif
 }
 void ApplicationController::disconnectCore(){

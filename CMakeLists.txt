@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
     UP
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Кроссплатформенный прокси клиент UP на базе Qt 6"
     LANGUAGES CXX
 )
@@ -88,6 +88,13 @@ qt_add_qml_module(UP
         src/ui/qml/Main.qml
         src/ui/qml/MainAndroid.qml
         src/ui/qml/Shell.qml
+        src/ui/qml/ConnectionPane.qml
+        src/ui/qml/ServerPane.qml
+        src/ui/qml/ModeMenu.qml
+        src/ui/qml/PreferencesPane.qml
+        src/ui/qml/Word.qml
+        src/ui/qml/UpButton.qml
+        src/ui/qml/Terrain.qml
     RESOURCE_PREFIX "/"
     NO_RESOURCE_TARGET_PATH
 )

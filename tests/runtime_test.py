@@ -65,6 +65,7 @@ with tempfile.TemporaryDirectory() as tmp:
     if len(sys.argv)>1:
         (root/'bin').mkdir()
         shutil.copy(sys.argv[1],root/'bin'/'xray')
+        shutil.copy(engine.transport.__file__,root/'transport.py')
         shutil.copy(engine.__file__,root/'engine.py')
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0))

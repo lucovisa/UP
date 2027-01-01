@@ -1,0 +1,80 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+AbstractButton {
+    id: button
+    required property var app
+    implicitWidth: 230
+    implicitHeight: 45
+    enabled: !app.mobile && !app.locked
+    text: app.modeLabel
+    onClicked: selector.open()
+    background: Rectangle { radius: 4; color: button.app.layer; border.color: button.visualFocus?button.app.accent:button.app.edge }
+    contentItem: RowLayout {
+        Word { Layout.leftMargin:14; Layout.fillWidth:true; text:button.text; color:button.app.ink }
+        Canvas {
+            Layout.rightMargin:15
+            visible: !button.app.mobile
+            implicitWidth:12
+            implicitHeight:8
+            property color pen:button.app.sub
+            onPenChanged:requestPaint()
+            onPaint:{
+                const c=getContext("2d")
+                c.reset()
+                c.strokeStyle=pen
+                c.lineWidth=1.6
+                c.beginPath()
+                c.moveTo(1,1)
+                c.lineTo(6,6)
+                c.lineTo(11,1)
+                c.stroke()
+            }
+        }
+    }
+    Popup {
+        id: selector
+        width: Math.min(button.app.width-24,Math.max(300,button.width))
+        x: Math.min(0,button.app.width-button.mapToItem(button.app.contentItem,0,0).x-width-12)
+        y: button.mapToItem(button.app.contentItem,0,0).y>implicitHeight+12?-implicitHeight-5:button.height+5
+        margins: 8
+        padding: 6
+        focus: true
+        background: Rectangle {radius:5;color:button.app.side;border.color:button.app.edge}
+        contentItem: ColumnLayout {
+            spacing: 1
+            Repeater {
+                model:["proxy","tun","xray","sing","tun2proxy"]
+                delegate: AbstractButton {
+                    id: opt
+                    required property string modelData
+                    property bool active: button.app.mode===modelData
+                    Layout.fillWidth:true
+                    implicitHeight:modelData==="tun"?30:40
+                    enabled:modelData!=="tun"
+                    text:button.app.modeName(modelData)
+                    contentItem:Word {
+                        text:opt.text
+                        leftPadding:12
+                        color:opt.enabled?button.app.ink:button.app.sub
+                        font.bold:!opt.enabled
+                    }
+                    background:Rectangle {
+                        color:opt.active?button.app.tint:opt.visualFocus?button.app.layer:"transparent"
+                        Rectangle { visible:opt.active;width:3;height:20;anchors.verticalCenter:parent.verticalCenter;color:button.app.accent }
+                        Rectangle {visible:!opt.enabled;height:1;width:parent.width;color:button.app.edge}
+                    }
+                    onClicked:{button.app.opts.mode=modelData;button.app.opts.sync();selector.close()}
+                }
+            }
+            CheckBox {
+                Layout.fillWidth:true
+                enabled:button.app.mode!=="proxy"
+                text:button.app.t("localDns")
+                checked:button.app.opts.localDns
+                onToggled:button.app.opts.localDns=checked
+            }
+        }
+    }
+}
