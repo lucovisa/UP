@@ -103,6 +103,7 @@ def check(app,operation,download):
     try:
         info=json.loads(download(API,2*1024**2))
     except HTTPError as err:
+        err.close()
         if err.code==404:
             return 'appMissing',''
         raise

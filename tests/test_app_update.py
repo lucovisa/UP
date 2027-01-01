@@ -83,9 +83,11 @@ class Releases(unittest.TestCase):
         self.assertTrue(update.apply(self.data))
 
     def test_no_releases(self):
+        body=io.BytesIO()
         def absent(url,limit):
-            raise HTTPError(url,404,'missing',{},None)
+            raise HTTPError(url,404,'missing',{},body)
         self.assertEqual(update.check(self.app,'check',absent)[0],'appMissing')
+        self.assertTrue(body.closed)
 
     def test_missing_package(self):
         self.asset['name']='sources.zip'

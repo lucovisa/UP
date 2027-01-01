@@ -80,9 +80,6 @@ def profile(uri, port):
 def formats(config):
     outbound = config['outbounds'][0]
     settings = outbound['settings']
-    if outbound['protocol']=='shadowsocks':
-        yield config
-        return
     if 'servers' in settings:
         peer = settings['servers'][0].copy()
     else:

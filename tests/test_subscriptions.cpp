@@ -41,7 +41,17 @@ void shadowsocks(){
     for(const auto& link:{modern,legacy}){
         UP_CHECK(SubscriptionParser::parse(link,&doc));
         auto config=up::app::androidConfig(doc.routes.first().rawUriOrJson,10808);
-        UP_CHECK(config.contains("pass:word"));
+        const auto flat=QJsonDocument::fromJson(up::app::flatAndroidConfig(config)).object();
+        const auto outputs=flat.value("outbounds").toArray();
+        UP_CHECK(outputs.size()==1);
+        const auto ss=outputs.first().toObject();
+        UP_CHECK(ss.value("protocol").toString()=="shadowsocks");
+        const auto settings=ss.value("settings").toObject();
+        UP_CHECK(!settings.contains("servers"));
+        UP_CHECK(settings.value("method").toString()=="aes-128-gcm");
+        UP_CHECK(settings.value("address").toString()=="example.org");
+        UP_CHECK(settings.value("port").toInt()==443);
+        UP_CHECK(settings.value("password").toString()=="pass:word");
     }
     UP_CHECK(!SubscriptionParser::parse("ss://rc4:a@example.org:80",&doc));
     UP_CHECK(!SubscriptionParser::parse("ss://aes-128-gcm:a@example.org:80/?plugin=x",&doc));

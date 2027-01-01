@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -33,6 +34,36 @@ class Modes(unittest.TestCase):
             self.assertTrue(outbound["mux"]["enabled"])
             self.assertEqual(outbound["streamSettings"]["sockopt"]["domainStrategy"],"UseIPv6")
         self.assertNotIn("mux",self.config()["outbounds"][0])
+
+    def test_ss_flat_then_legacy(self):
+        for method in ('aes-128-gcm','aes-256-gcm','chacha20-ietf-poly1305'):
+            with self.subTest(method=method):
+                client=engine.profile(f'ss://{method}:pass%3Aword@127.0.0.1:23456',10808)
+                config=transport.configure(client,dict(mode='xray',localDns=True,ip='IPv4'))
+                flat,legacy=engine.formats(config)
+                peer=dict(address='127.0.0.1',port=23456,method=method,password='pass:word')
+                self.assertEqual(flat['outbounds'][0]['settings'],peer)
+                self.assertEqual(legacy['outbounds'][0]['settings'],dict(servers=[peer]))
+                self.assertEqual(flat['outbounds'][1:],legacy['outbounds'][1:])
+                self.assertEqual(flat['outbounds'][0]['streamSettings'],legacy['outbounds'][0]['streamSettings'])
+                self.assertEqual(flat['inbounds'],legacy['inbounds'])
+
+    def test_ss_config_retry(self):
+        client=engine.profile('ss://aes-128-gcm:example@127.0.0.1:23456',10808)
+        flat,legacy=engine.formats(client)
+        with tempfile.TemporaryDirectory() as tmp:
+            binary=Path(tmp)/'xray'
+            with patch('subprocess.run') as run:
+                self.assertEqual(engine.checked_config(binary,client),flat)
+                run.assert_called_once()
+            rejected=subprocess.CalledProcessError(23,'xray')
+            with patch('subprocess.run',side_effect=[rejected,None]) as run:
+                self.assertEqual(engine.checked_config(binary,client),legacy)
+                self.assertEqual(run.call_count,2)
+            with patch('subprocess.run',side_effect=rejected) as run:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    engine.checked_config(binary,client)
+                self.assertEqual(run.call_count,2)
 
     def test_dns(self):
         self.assertNotIn('dns',self.config(mode='xray'))

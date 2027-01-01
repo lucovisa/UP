@@ -15,7 +15,6 @@ inline QByteArray flatAndroidConfig(const QByteArray& config){
     auto outbounds=root.value("outbounds").toArray();
     if(outbounds.isEmpty())return {};
     auto outbound=outbounds.first().toObject();
-    if(outbound.value("protocol").toString()=="shadowsocks")return {};
     const auto settings=outbound.value("settings").toObject();
     const auto peers=settings.value(settings.contains("servers")?"servers":"vnext").toArray();
     if(peers.isEmpty())return {};

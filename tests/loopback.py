@@ -60,7 +60,7 @@ def main(binary):
             return transport.spawn(stack,[binary,'run','-c',path],(fd,))
         backend=run(server)
         connect(relay,backend).close()
-        proxy=run(engine.checked_config(binary,client))
+        proxy=run(engine.checked_config(binary,client,diagnose=True))
         sock=stack.enter_context(connect(front,proxy))
         sock.sendall(b'\x05\x01\x00')
         assert receive(sock,2)==b'\x05\x00'
