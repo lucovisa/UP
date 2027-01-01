@@ -18,7 +18,7 @@ Item {
         return n.toFixed(1)+" "+["B","KiB","MiB","GiB"][unit]
     }
     function logText(){
-        if(summary)return "UP "+Qt.application.version+"\n"+app.device+"\n"+app.modeLabel+"\n"+app.t(app.api.state)+"\n"+app.elapsed+"\n"+app.t("ping")+"   "+(app.ms(app.latency)||"—")
+        if(summary)return "UP "+app.buildTag+"\n"+app.device+"\n"+app.modeLabel+"\n"+app.t(app.api.state)+"\n"+app.elapsed+"\n"+app.t("ping")+"   "+(app.ms(app.latency)||"—")
         return app.events.filter(e=>filter==="main"||filter===e.group).map(e=>"["+e.time+"]   ["+app.t(e.group)+"]   "+app.t(e.key)).join("\n")
     }
     component Section:Word {Layout.fillWidth:true;Layout.topMargin:14;Layout.bottomMargin:7;textFormat:Text.PlainText}
@@ -111,7 +111,7 @@ Item {
             ColumnLayout {
                 width:about.availableWidth
                 spacing:0
-                Info {label:app.t("appVersion");value:Qt.application.version;color:app.layer}
+                Info {label:app.t("appVersion");value:app.buildTag;color:app.layer}
                 Info {label:app.t("coreVersion");value:app.versions.xray||"—"}
                 Info {label:app.t("tunVersion");visible:!app.mobile;value:"Sing-box  "+(app.versions["sing-box"]||"—")+"    tun2proxy  "+(app.versions["tun2proxy-bin"]||"—");color:app.layer}
                 Info {label:app.t("device");value:app.device}

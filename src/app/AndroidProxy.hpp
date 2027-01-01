@@ -3,6 +3,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrl>
+#include <QVariant>
 #include <QUrlQuery>
 
 extern "C" int UPStart(const char*);

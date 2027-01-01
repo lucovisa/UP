@@ -1,7 +1,8 @@
 import os,sys,stat
 from pathlib import Path
 os.umask(0o077)
-data=Path(__file__).resolve().parent
+app=Path(__file__).resolve().parent
+data=app.parent if app.name=="app" else app
 root=data.parent
 os.chdir(data)
 ICON_DATA = ""
@@ -48,6 +49,6 @@ if 'DISPLAY' in os.environ and not os.getenv('XAUTHORITY'):
     os.environ['XAUTHORITY']=str(Path.home()/'.Xauthority')
 os.environ.update(HOME=str(data/'home'),XDG_CONFIG_HOME=str(data/'config'),XDG_DATA_HOME=str(data/'store'),
                   XDG_CACHE_HOME=str(cache),XDG_STATE_HOME=str(data/'state'),TMPDIR=str(data/'tmp'),
-                  LD_LIBRARY_PATH=str(data/'lib'),QT_PLUGIN_PATH=str(data/'plugins'),
-                  QML_IMPORT_PATH=str(data/'qml'),QML2_IMPORT_PATH=str(data/'qml'))
-os.execv(data/'bin'/'UP',[str(data/'bin'/'UP'),*sys.argv[1:]])
+                  LD_LIBRARY_PATH=str(app/'lib'),QT_PLUGIN_PATH=str(app/'plugins'),
+                  QML_IMPORT_PATH=str(app/'qml'),QML2_IMPORT_PATH=str(app/'qml'))
+os.execv(app/'bin'/'UP',[str(app/'bin'/'UP'),*sys.argv[1:]])

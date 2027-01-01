@@ -130,5 +130,18 @@
   "kernel": "Betriebssystemkernel",
   "arch": "Architektur",
   "audit": "Datenschutz",
-  "auditNote": "Lokale Prüfung der Einstellungen. Externe IP, DNS-Lecks und Routen werden nicht geprüft. UP blockiert bei Verbindungsabbruch keinen direkten Verkehr."
+  "auditNote": "Lokale Prüfung der Einstellungen. Externe IP, DNS-Lecks und Routen werden nicht geprüft. UP blockiert bei Verbindungsabbruch keinen direkten Verkehr.",
+  "appUpdates": "UP-Updates",
+  "appUntagged": "Dieser Build hat kein Tag. Versionen bitte manuell installieren.",
+  "appRestart": "Das Update wird beim nächsten Start installiert.",
+  "appReleases": "Versionen auf GitHub öffnen",
+  "appChecking": "Suche nach UP-Updates…",
+  "appDownloading": "UP wird geprüft und heruntergeladen…",
+  "appReady": "UP zur Installation neu starten",
+  "appAvailable": "UP-Update verfügbar",
+  "appCurrent": "UP ist aktuell",
+  "appMissing": "Noch keine UP-Version verfügbar.",
+  "appError": "UP-Update fehlgeschlagen. Prüfe die Versionen auf GitHub.",
+  "appManual": "UP-Version auf GitHub",
+  "appAndroid": "Android verlangt eine Bestätigung zur APK-Installation."
 }

@@ -3,7 +3,9 @@ name: UP Build
 on:
   push:
     branches: [ main, master ]
-    tags: [ "v*" ]
+    tags: [ "*" ]
+  release:
+    types: [published]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
@@ -119,6 +121,7 @@ jobs:
           UP_BUILD_TOKEN: ${{ github.token }}
         run: |
           python3 -I -B tests/test_modes.py
+          python3 -I -B tests/test_app_update.py
           /usr/bin/python3 -I -B tests/privacy.py
           python3 -I -B tests/bootstrap.py
           unset UP_BUILD_TOKEN
@@ -319,6 +322,19 @@ jobs:
           find UP/data/qml -type f \( -iname '*.svg' -o -iname '*.png' \) -delete
           chmod +x UP/UP.desktop
 
+          mkdir -p UP/data/app/bin
+          mv UP/data/bin/UP UP/data/app/bin/
+          mv UP/data/{lib,plugins,qml,yaml} UP/data/app/
+          mv UP/data/launcher.py UP/data/app/start.py
+          mv UP/data/bootstrap.py UP/data/launcher.py
+          mv UP/data/{engine,helpers,clash,app_update,transport}.py UP/data/app/
+          cp build/version.txt UP/data/app/
+          cp -r UP/data/languages UP/data/app/
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$(cat build/version.txt)" = "$GITHUB_REF_NAME"
+          else
+            test "$(cat build/version.txt)" = '&&'
+          fi
           test -z "$(find UP -xtype l)"
           zip -q -9 -r UP.zip UP
           du -h UP.zip
@@ -327,9 +343,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -x UP/data/bin/UP
+          test -x UP/data/app/bin/UP
           test -x UP/data/UP
-          test -f UP/data/bin/UP
+          test -f UP/data/app/bin/UP
           test -x UP/data/bin/xray
           test -z "$(find UP -iname '*.zip' -print -quit)"
           test -z "$(find UP -iname '*.png' -print -quit)"
@@ -344,13 +360,14 @@ jobs:
             exit 1
           fi
           unzip -t UP.zip
+          python3 -I -B tests/test_app_update.py UP.zip
           find UP -maxdepth 6 -type f | sort
 
       - name: Check shared libraries
         shell: bash
         run: |
           set -euo pipefail
-          export LD_LIBRARY_PATH="${PWD}/UP/data/lib"
+          export LD_LIBRARY_PATH="${PWD}/UP/data/app/lib"
           check_ldd() {
             local file="$1"
             file -b "$file" | grep -q "ELF" || return 0
@@ -364,16 +381,16 @@ jobs:
             fi
           }
 
-          check_ldd UP/data/bin/UP
-          if [ -f UP/data/plugins/platforms/libqxcb.so ]; then
-            check_ldd UP/data/plugins/platforms/libqxcb.so
+          check_ldd UP/data/app/bin/UP
+          if [ -f UP/data/app/plugins/platforms/libqxcb.so ]; then
+            check_ldd UP/data/app/plugins/platforms/libqxcb.so
           fi
           while IFS= read -r -d '' file; do
             check_ldd "$file"
-          done < <(find UP/data/lib UP/data/plugins UP/data/qml -type f -name '*.so*' -print0)
+          done < <(find UP/data/app/lib UP/data/app/plugins UP/data/app/qml -type f -name '*.so*' -print0)
 
           echo "Bundled runtime libraries check:"
-          ls -1 UP/data/lib/libxcb-cursor.so* UP/data/lib/libsecret-1.so* UP/data/lib/libgio-2.0.so* UP/data/lib/libssl.so* UP/data/lib/libcrypto.so* 2>/dev/null || true
+          ls -1 UP/data/app/lib/libxcb-cursor.so* UP/data/app/lib/libsecret-1.so* UP/data/app/lib/libgio-2.0.so* UP/data/app/lib/libssl.so* UP/data/app/lib/libcrypto.so* 2>/dev/null || true
 
       - name: Smoke test unpacked ZIP
         shell: bash
@@ -594,7 +611,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref_type == 'tag'
     needs: [linux, android]
     runs-on: ubuntu-24.04
     permissions:
@@ -614,4 +631,12 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum UP.zip UP.apk > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" UP.zip UP.apk SHA256SUMS.txt --generate-notes
+          if assets="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"; then
+            if grep -Eq '^(UP[.]zip|UP[.]apk|SHA256SUMS[.]txt)$' <<< "$assets"; then
+              echo "Release already contains build assets. Use a new tag."
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" UP.zip UP.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" UP.zip UP.apk SHA256SUMS.txt --generate-notes
+          fi

@@ -130,5 +130,18 @@
   "kernel": "OS kernel",
   "arch": "Architecture",
   "audit": "Privacy",
-  "auditNote": "Local settings review only. External IP, DNS leaks and routing are untested. UP does not block direct traffic on disconnect."
+  "auditNote": "Local settings review only. External IP, DNS leaks and routing are untested. UP does not block direct traffic on disconnect.",
+  "appUpdates": "UP updates",
+  "appUntagged": "This build has no tag. Install releases manually.",
+  "appRestart": "Updates take effect on the next launch.",
+  "appReleases": "Open releases on GitHub",
+  "appChecking": "Checking for UP updates…",
+  "appDownloading": "Checking and downloading UP…",
+  "appReady": "Restart UP to install",
+  "appAvailable": "UP update available",
+  "appCurrent": "UP is up to date",
+  "appMissing": "No UP release is available yet.",
+  "appError": "UP update failed. Check releases on GitHub.",
+  "appManual": "UP release on GitHub",
+  "appAndroid": "Android requires confirmation to install an APK."
 }

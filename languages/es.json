@@ -130,5 +130,18 @@
   "kernel": "Núcleo del sistema",
   "arch": "Arquitectura",
   "audit": "Privacidad",
-  "auditNote": "Revisión local de ajustes. No se comprueban la IP externa, las fugas de DNS ni las rutas. UP no bloquea el tráfico directo al desconectarse."
+  "auditNote": "Revisión local de ajustes. No se comprueban la IP externa, las fugas de DNS ni las rutas. UP no bloquea el tráfico directo al desconectarse.",
+  "appUpdates": "Actualizaciones de UP",
+  "appUntagged": "Esta compilación no tiene etiqueta. Instala la versión manualmente.",
+  "appRestart": "Se aplicará al volver a abrir UP.",
+  "appReleases": "Ver versiones en GitHub",
+  "appChecking": "Buscando actualizaciones de UP…",
+  "appDownloading": "Comprobando y descargando UP…",
+  "appReady": "Reinicia UP para instalar",
+  "appAvailable": "Hay una actualización de UP",
+  "appCurrent": "UP está al día",
+  "appMissing": "Todavía no hay versiones de UP.",
+  "appError": "Error al actualizar UP. Revisa las versiones en GitHub.",
+  "appManual": "Versión de UP en GitHub",
+  "appAndroid": "Android requiere confirmación para instalar el APK."
 }

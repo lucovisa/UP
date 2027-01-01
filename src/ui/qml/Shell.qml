@@ -11,7 +11,8 @@ ApplicationWindow {
     minimumWidth: mobile?280:600
     minimumHeight: mobile?320:450
     visible:true
-    title:"UP "+Qt.application.version
+    readonly property string buildTag:Qt.application.version||"&&"
+    title:"UP "+buildTag
     font.pixelSize:14
     color:bg
     readonly property var api: upApp
@@ -33,6 +34,11 @@ ApplicationWindow {
         location:configFile
         category:"Proxy"
         property int port:10808
+        property int appDays:1
+        property bool appInstall:true
+        property bool appNotify:true
+        property double appChecked:0
+        property double appAttempt:0
         property int days:1
         property bool install:true
         property bool notify:true
@@ -82,6 +88,8 @@ ApplicationWindow {
     palette.highlight:"#6558db"
     palette.highlightedText:"#f5f8f6"
     readonly property bool locked:api.connected||api.busy
+    readonly property bool checkingApp:["appChecking","appDownloading"].includes(api.appUpdateState)
+    readonly property string updateMessage:t(api.appUpdateState)+(api.releaseTag?"   "+api.releaseTag:"")
     readonly property bool updating:["checking","downloading"].includes(api.updateState)
     readonly property string mode:mobile||!["xray","sing","tun2proxy"].includes(options.mode)?"proxy":options.mode
     readonly property string modeLabel:mode==="proxy"?t("proxy"): "TUN  -  "+modeName(mode)
@@ -116,6 +124,7 @@ ApplicationWindow {
     readonly property string architecture:upArch
     readonly property string notice:{
         if(!["idle","online"].includes(api.state))return t(api.state)
+        if(opts.appNotify && ["appAvailable","appManual","appReady","appError"].includes(api.appUpdateState))return updateMessage
         if(opts.notify && ["available","updated","updateError"].includes(api.updateState))return t(api.updateState)
         if(!ready)return t("missing")
         if(mode!=="proxy" && !api.connected)return t("tunNote")
@@ -150,7 +159,7 @@ ApplicationWindow {
         if(locked || updating)return
         forget()
         prefs.theme="auto";prefs.language="auto";prefs.sync()
-        const defaults={port:10808,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,mux:false,ip:0,motion:true,dense:false,showProtocol:true,sortNames:false,hideHost:false,onLaunch:false,hours:0,showLatency:true,autoProbe:false,timeout:4}
+        const defaults={port:10808,appDays:1,appInstall:true,appNotify:true,appChecked:0,appAttempt:0,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,mux:false,ip:0,motion:true,dense:false,showProtocol:true,sortNames:false,hideHost:false,onLaunch:false,hours:0,showLatency:true,autoProbe:false,timeout:4}
         for(let key in defaults)options[key]=defaults[key]
         options.sync()
         events=[];samples=[];totals=[];rates=[];started=0;seconds=0
@@ -209,6 +218,13 @@ ApplicationWindow {
     function schedule(){
         const now=Date.now()
         if(!locked && !form.visible && activeUrl && options.hours>0 && now-lastFetch>=options.hours*3600000)refresh()
+        if(!locked && !checkingApp && api.appUpdateState!=="appReady" && options.appDays>0 &&
+           (options.appChecked>now || now-options.appChecked>=86400000*options.appDays) &&
+           (options.appAttempt>now || now-options.appAttempt>=3600000)){
+            options.appAttempt=now
+            options.sync()
+            api.checkApp(!mobile && options.appInstall && buildTag!=="&&",true)
+        }
         if(!mobile && !locked && options.days>0 && !updating &&
            (options.lastCheck>now || now-options.lastCheck>=86400000*options.days) &&
            (options.lastAttempt>now || now-options.lastAttempt>=3600000)){
@@ -232,6 +248,14 @@ ApplicationWindow {
             let next=Object.assign({},win.versions)
             next[name]=value
             win.versions=next
+        }
+        function onAppUpdateChanged(){
+            const key=win.api.appUpdateState
+            if(key)win.note("main",key)
+            if(["appCurrent","appAvailable","appManual","appReady","appMissing"].includes(key)){
+                options.appChecked=Date.now()
+                options.sync()
+            }
         }
         function onChanged(){
             const s=win.api.state

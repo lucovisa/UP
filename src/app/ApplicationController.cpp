@@ -23,16 +23,19 @@ extern "C" int UPFetch(const char*,char*,int);
 #include <QRegularExpression>
 #include <QFile>
 #include <QSet>
+#include <QVersionNumber>
+#include <QJsonArray>
 
 namespace up::app {
 #ifndef Q_OS_ANDROID
-static QString dataDir(){ return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(".."); }
+static QString runtimeDir(){ return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(".."); }
+static QString dataDir(){ return QDir(runtimeDir()).absoluteFilePath(".."); }
 static void prepare(QProcess& p){
     auto env=QProcessEnvironment::systemEnvironment();
     env.remove("LD_LIBRARY_PATH");
     env.remove("UP_BUILD_TOKEN");
     p.setProcessEnvironment(env);
-    p.setWorkingDirectory(dataDir());
+    p.setWorkingDirectory(runtimeDir());
     p.setStandardErrorFile(QProcess::nullDevice());
     p.setProgram("/usr/bin/python3");
 }
@@ -47,6 +50,27 @@ ApplicationController::ApplicationController(QObject* parent):QObject(parent){
 #ifndef Q_OS_ANDROID
     prepare(proxy);
     prepare(updater);
+    prepare(clientUpdater);
+    const auto failed=QDir(dataDir()).filePath("state/up-failed");
+    if(QFile::remove(failed)) appUpdateState="appError";
+    clientWatchdog.setSingleShot(true);
+    connect(&clientWatchdog,&QTimer::timeout,&clientUpdater,&QProcess::kill);
+    connect(&clientUpdater,&QProcess::finished,this,[this](int code,QProcess::ExitStatus exit){
+        clientWatchdog.stop();
+        const auto output=QString::fromUtf8(clientUpdater.readAllStandardOutput()).trimmed();
+        const auto key=output.section(' ',0,0);
+        const QStringList allowed{"appReady","appCurrent","appAvailable","appManual","appMissing"};
+        appUpdateState=(code==0 && exit==QProcess::NormalExit && allowed.contains(key))?key:QStringLiteral("appError");
+        releaseTag=appUpdateState=="appError"?QString():output.section(' ',1,1);
+        emit appUpdateChanged();
+    });
+    connect(&clientUpdater,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
+        if(e==QProcess::FailedToStart){
+            clientWatchdog.stop();
+            appUpdateState="appError";
+            emit appUpdateChanged();
+        }
+    });
     watchdog.setSingleShot(true);
     connect(&watchdog,&QTimer::timeout,this,[this]{ updater.kill(); });
     connect(&proxy,&QProcess::readyReadStandardOutput,this,[this]{
@@ -80,8 +104,61 @@ ApplicationController::~ApplicationController(){
         proxy.waitForFinished(4000);
     }
     if(updater.state()!=QProcess::NotRunning){updater.kill();updater.waitForFinished();}
+    if(clientUpdater.state()!=QProcess::NotRunning){clientUpdater.kill();clientUpdater.waitForFinished();}
 #endif
 }
+void ApplicationController::checkApp(bool install,bool automatic){
+    if(isConnected() || busy() || appUpdateState=="appReady" || appUpdateState=="appChecking" || appUpdateState=="appDownloading")return;
+    releaseTag.clear();
+#ifdef Q_OS_ANDROID
+    Q_UNUSED(install)
+    Q_UNUSED(automatic)
+    appUpdateState="appChecking";
+    emit appUpdateChanged();
+    auto *watcher=new QFutureWatcher<QByteArray>(this);
+    connect(watcher,&QFutureWatcher<QByteArray>::finished,this,[this,watcher]{
+        watcher->deleteLater();
+        const auto reply=QJsonDocument::fromJson(watcher->result()).object();
+        const auto tag=reply.value("tag_name").toString();
+        appUpdateState=reply.value("up_no_release").toBool()?"appMissing":"appError";
+        if(!reply.value("draft").toBool(true) && !reply.value("prerelease").toBool(true) &&
+           QRegularExpression("^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}$").match(tag).hasMatch()){
+            const auto local=QCoreApplication::applicationVersion();
+            const auto parse=[](QString text){
+                if(text.startsWith('v',Qt::CaseInsensitive))text.remove(0,1);
+                return QVersionNumber::fromString(text).normalized();
+            };
+            const QRegularExpression numeric("^[vV]?[0-9]{1,9}([.][0-9]{1,9}){0,3}$");
+            const bool ordered=numeric.match(local).hasMatch() && numeric.match(tag).hasMatch();
+            releaseTag=tag;
+            if(local==tag || (ordered && parse(tag)<=parse(local)))appUpdateState="appCurrent";
+            else {
+                appUpdateState="appMissing";
+                for(const auto& item:reply.value("assets").toArray()){
+                    const auto asset=item.toObject();
+                    if(asset.value("name").toString()=="UP.apk" && asset.value("state").toString()=="uploaded")
+                        appUpdateState="appManual";
+                }
+            }
+        }
+        emit appUpdateChanged();
+    });
+    watcher->setFuture(QtConcurrent::run([]{
+        QByteArray data(2097152,Qt::Uninitialized);
+        data.resize(UPFetch("https://api.github.com/repos/lucovisa/UP/releases/latest",data.data(),2097152));
+        return data;
+    }));
+#else
+    if(clientUpdater.state()!=QProcess::NotRunning)return;
+    const auto operation=install?(automatic?"auto":"install"):"check";
+    appUpdateState=install?"appDownloading":"appChecking";
+    emit appUpdateChanged();
+    clientWatchdog.start(240000);
+    clientUpdater.setArguments({"-I","-B","app_update.py",operation});
+    clientUpdater.start();
+#endif
+}
+
 void ApplicationController::checkCore(bool install){
 #ifndef Q_OS_ANDROID
     if(updater.state()!=QProcess::NotRunning) return;

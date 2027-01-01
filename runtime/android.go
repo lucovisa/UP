@@ -66,6 +66,9 @@ func UPFetch(raw *C.char, output *C.char, limit C.int) C.int {
         return 0
     }
     defer resp.Body.Close()
+    if resp.StatusCode==404 && req.URL.String()=="https://api.github.com/repos/lucovisa/UP/releases/latest" {
+        return C.int(copy(unsafe.Slice((*byte)(unsafe.Pointer(output)),int(limit)),[]byte(`{"up_no_release":true}`)))
+    }
     if resp.StatusCode!=200 {
         return 0
     }

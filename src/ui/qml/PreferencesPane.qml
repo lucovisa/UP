@@ -79,13 +79,14 @@ ScrollView {
             }
             RowOption {label:"Inbounds";onInvoked:page.category="inbound"}
             Section {text:page.app.t("advanced")}
+            RowOption {label:app.t("appUpdates");onInvoked:page.category="appUpdates"}
             RowOption {visible:!app.mobile;label:app.t("updates");onInvoked:page.category="updates"}
             RowOption {label:app.t("subscription");onInvoked:page.category="subscription"}
             RowOption {label:app.t("audit");onInvoked:page.category="audit"}
             RowOption {label:app.t("ping");onInvoked:page.category="diagnostics"}
             Section {text:page.app.t("other")}
             RowOption {label:app.t("logs");onInvoked:app.tab=4}
-            RowOption {label:app.t("reset");warning:true;enabled:!app.locked&&!app.updating;onInvoked:confirm.open()}
+            RowOption {label:app.t("reset");warning:true;enabled:!app.locked&&!app.updating&&!app.checkingApp;onInvoked:confirm.open()}
             Section {text:page.app.t("about")}
             RowOption {label:app.t("faq");onInvoked:page.category="faq"}
             RowOption {label:app.t("schemes");onInvoked:page.category="schemes"}
@@ -161,6 +162,7 @@ ScrollView {
             Section {text:page.app.t("advanced")}
             RowOption {kind:"text";label:app.t("save");hint:app.t("remember");value:app.t(app.prefs.subscriptionUrl?"on":"off");warning:!!app.prefs.subscriptionUrl}
             RowOption {kind:"text";label:app.t("autoProbe");hint:app.t("probeHint");value:app.t(app.opts.showLatency&&app.opts.autoProbe?"on":"off");warning:app.opts.showLatency&&app.opts.autoProbe}
+            RowOption {kind:"text";label:app.t("appUpdates");value:app.t(app.opts.appDays>0?"on":"off")}
             RowOption {kind:"text";visible:!app.mobile;label:app.t("updates");value:app.t(app.opts.days>0?"on":"off")}
             Note {text:page.app.t("auditNote")}
         }
@@ -174,6 +176,35 @@ ScrollView {
             RowOption {label:app.t("timeout");kind:"number";key:"timeout";low:1;high:15}
             RowOption {label:app.t("probe");hint:app.selected<0?app.t("choose"):app.server+"   "+app.ms(app.latency);enabled:app.selected>=0;onInvoked:app.measure()}
             Note {text:page.app.t("probeHint")}
+        }
+        ColumnLayout {
+            visible:page.category==="appUpdates"
+            Layout.fillWidth:true
+            spacing:0
+            Section {text:"lucovisa/UP   /   GitHub Releases"}
+            RowOption {kind:"text";label:app.t("appVersion");value:app.buildTag}
+            RowOption {label:app.t("days");kind:"number";key:"appDays";high:2147483647}
+            RowOption {
+                visible:!app.mobile
+                label:app.t("install")
+                key:"appInstall"
+                enabled:app.buildTag!=="&&" && !app.checkingApp && app.api.appUpdateState!=="appReady"
+                checked:app.buildTag!=="&&" && app.opts.appInstall
+                hint:app.t(app.buildTag==="&&"?"appUntagged":"appRestart")
+            }
+            RowOption {key:"appNotify";label:app.t("notify")}
+            RowOption {
+                label:app.t(app.api.appUpdateState==="appAvailable"?"apply":"check")
+                enabled:!app.locked && !app.checkingApp
+                visible:app.api.appUpdateState!=="appReady"
+                onInvoked:app.api.checkApp(app.api.appUpdateState==="appAvailable",false)
+            }
+            RowOption {
+                label:app.t("appReleases")
+                onInvoked:Qt.openUrlExternally("https://github.com/lucovisa/UP/releases/latest")
+            }
+            Note {visible:!!page.app.api.appUpdateState;text:page.app.updateMessage}
+            Note {visible:page.app.mobile;text:page.app.t("appAndroid")}
         }
         ColumnLayout {
             visible:page.category==="updates"

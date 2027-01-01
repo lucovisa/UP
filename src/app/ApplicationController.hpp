@@ -16,6 +16,8 @@ class ApplicationController : public QObject {
     Q_PROPERTY(bool connected READ isConnected NOTIFY changed)
     Q_PROPERTY(QString state MEMBER state NOTIFY changed)
     Q_PROPERTY(QString updateState MEMBER updateState NOTIFY changed)
+    Q_PROPERTY(QString appUpdateState MEMBER appUpdateState NOTIFY appUpdateChanged)
+    Q_PROPERTY(QString releaseTag MEMBER releaseTag NOTIFY appUpdateChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QAbstractItemModel* serversModel READ serversModel CONSTANT)
 public:
@@ -32,6 +34,7 @@ public:
     Q_INVOKABLE void startServer(int row,int port,const QString& mode,const QVariantMap& options);
     Q_INVOKABLE void disconnectCore();
     Q_INVOKABLE void checkCore(bool install);
+    Q_INVOKABLE void checkApp(bool install,bool automatic);
     Q_INVOKABLE void forget();
     Q_INVOKABLE QVariantList tunnelCounters() const;
     Q_INVOKABLE void readVersions();
@@ -41,17 +44,19 @@ signals:
     void versionRead(const QString& name,const QString& value);
     void measured(int row,int latency);
     void changed();
+    void appUpdateChanged();
     void loaded();
 private:
     void parseSubscription(const QByteArray& payload);
     void status(const QString& value){ state=value; emit changed(); }
-    QString state="idle",updateState;
+    QString state="idle",updateState,appUpdateState,releaseTag;
     up::ui::ServerListModel model;
     QSortFilterProxyModel filtered;
     QPointer<QTcpSocket> pendingProbe;
 #ifndef Q_OS_ANDROID
     QNetworkAccessManager network;
-    QProcess proxy,updater;
+    QProcess proxy,updater,clientUpdater;
+    QTimer clientWatchdog;
     QTimer watchdog;
 #endif
     int generation=0;

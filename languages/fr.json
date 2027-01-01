@@ -130,5 +130,18 @@
   "kernel": "Noyau du système",
   "arch": "Architecture",
   "audit": "Confidentialité",
-  "auditNote": "Vérification locale des paramètres. IP externe, fuites DNS et routage non testés. UP ne bloque pas le trafic direct à la déconnexion."
+  "auditNote": "Vérification locale des paramètres. IP externe, fuites DNS et routage non testés. UP ne bloque pas le trafic direct à la déconnexion.",
+  "appUpdates": "Mises à jour de UP",
+  "appUntagged": "Cette version sans tag nécessite une installation manuelle.",
+  "appRestart": "La mise à jour sera appliquée au prochain démarrage.",
+  "appReleases": "Voir les versions sur GitHub",
+  "appChecking": "Recherche des mises à jour de UP…",
+  "appDownloading": "Vérification et téléchargement de UP…",
+  "appReady": "Redémarrez UP pour installer",
+  "appAvailable": "Mise à jour de UP disponible",
+  "appCurrent": "UP est à jour",
+  "appMissing": "Aucune version de UP disponible.",
+  "appError": "Échec de la mise à jour de UP. Consultez GitHub.",
+  "appManual": "Version de UP sur GitHub",
+  "appAndroid": "Confirmez l’installation de l’APK sous Android."
 }

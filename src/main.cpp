@@ -31,8 +31,10 @@ QString resolvePortableBaseDir(int argc, char* argv[])
         QDir dir(QFileInfo(canonical).absolutePath());
         if (dir.dirName() == QStringLiteral("bin")) {
             QDir dataDir = dir;
-            if (dataDir.cdUp() && dataDir.dirName() == QStringLiteral("data") &&
-                (dataDir.exists(QStringLiteral("plugins")) || dataDir.exists(QStringLiteral("lib")))) {
+            if(!dataDir.cdUp())return dir.absolutePath();
+            if(dataDir.dirName()=="app" && dataDir.exists("version.txt"))dataDir.cdUp();
+            if (dataDir.dirName() == QStringLiteral("data") &&
+                (dataDir.exists("app/plugins") || dataDir.exists("plugins") || dataDir.exists("lib"))) {
                 dataDir.cdUp();
                 return dataDir.absolutePath();
             }
@@ -105,7 +107,9 @@ int main(int argc, char* argv[])
 
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("UP"));
-    app.setApplicationVersion(QStringLiteral("0.4.0"));
+    QFile versionFile(":/version.txt");
+    if(!versionFile.open(QIODevice::ReadOnly))return 4;
+    app.setApplicationVersion(QString::fromUtf8(versionFile.readAll()).trimmed());
     app.setOrganizationName(QStringLiteral("UP"));
     app.setApplicationDisplayName(QStringLiteral("UP"));
     QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -142,7 +146,7 @@ int main(int argc, char* argv[])
     };
     load(QDir(":/languages"));
 #ifndef Q_OS_ANDROID
-    load(QDir(QCoreApplication::applicationDirPath()+"/../languages"));
+    load(QDir(resolvePortableBaseDir(argc,argv)+"/data/languages"));
     app.setDesktopFileName("UP");
 #endif
     QIcon logo(":/up.png");
@@ -186,6 +190,14 @@ int main(int argc, char* argv[])
     engine.load(QUrl("qrc:/src/ui/qml/MainAndroid.qml"));
 #else
     engine.load(QUrl("qrc:/src/ui/qml/Main.qml"));
+#endif
+#if !defined(Q_OS_ANDROID)
+    if(!engine.rootObjects().isEmpty()){
+        const auto marker=QDir(resolvePortableBaseDir(argc,argv)).filePath("data/state/up-trial/starting");
+        QFile trial(marker);
+        if(trial.open(QIODevice::ReadOnly) && trial.read(129)==app.applicationVersion().toUtf8())
+            trial.remove();
+    }
 #endif
     return app.exec();
 }

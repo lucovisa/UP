@@ -4,9 +4,10 @@ from contextlib import contextmanager
 from urllib.parse import urlsplit, parse_qsl, unquote
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, HTTPSHandler
 
-ROOT = Path(__file__).resolve().parent
+APP = Path(__file__).resolve().parent
+ROOT = APP.parent if APP.name=='app' else APP
 CORE = ROOT/'bin'/'xray'
-sys.path.insert(0,str(ROOT))
+sys.path.insert(0,str(APP))
 import transport
 
 def profile(uri, port):

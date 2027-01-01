@@ -2,11 +2,11 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
     UP
-    VERSION 0.4.0
     DESCRIPTION "Кроссплатформенный прокси клиент UP на базе Qt 6"
     LANGUAGES CXX
 )
 
+include(cmake/Version.cmake)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -136,6 +136,8 @@ qt_add_resources(UP up_assets
     FILES "${UP_ICON_FILE}"
 )
 
+set_source_files_properties("${CMAKE_BINARY_DIR}/version.txt" PROPERTIES QT_RESOURCE_ALIAS "version.txt")
+qt_add_resources(UP release_version PREFIX "/" FILES "${CMAKE_BINARY_DIR}/version.txt")
 qt_add_resources(UP notices PREFIX "/" FILES LICENSES/Xray-core-MPL-2.0.txt)
 
 qt_add_resources(UP languages PREFIX "/" FILES
@@ -160,10 +162,6 @@ endif()
 
 if(UP_BUILD_TESTS AND NOT ANDROID)
     find_package(Qt6 6.8 QUIET COMPONENTS Test)
-    if(TARGET Qt6::Test)
-        enable_testing()
-        add_subdirectory(tests)
-    else()
-        message(STATUS "Модуль Qt6Test не найден сборка тестов пропущена")
-    endif()
+    enable_testing()
+    add_subdirectory(tests)
 endif()
