@@ -4,6 +4,7 @@
 #include "AndroidProxy.hpp"
 #include <QtConcurrent/QtConcurrentRun>
 #include <QFutureWatcher>
+extern "C" int UPCheckIP(int,char*);
 extern "C" int UPFetch(const char*,char*,int);
 #endif
 #include "subscriptions/SubscriptionParser.hpp"
@@ -13,6 +14,7 @@ extern "C" int UPFetch(const char*,char*,int);
 #endif
 #include <QDir>
 #include <QFileInfo>
+#include <QHostAddress>
 #include <QNetworkReply>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -31,9 +33,13 @@ namespace up::app {
 static QString runtimeDir(){ return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(".."); }
 static QString dataDir(){ return QDir(runtimeDir()).absoluteFilePath(".."); }
 static void prepare(QProcess& p){
-    auto env=QProcessEnvironment::systemEnvironment();
-    env.remove("LD_LIBRARY_PATH");
-    env.remove("UP_BUILD_TOKEN");
+    const auto source=QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env;
+    env.insert("PATH","/usr/bin:/bin");
+    for(const QString key:QStringList{"HOME","TMPDIR","LANG","LC_ALL","XDG_CONFIG_HOME",
+            "XDG_DATA_HOME","XDG_STATE_HOME","XDG_CACHE_HOME","SSL_CERT_DIR","SSL_CERT_FILE"}){
+        if(source.contains(key)) env.insert(key,source.value(key));
+    }
     p.setProcessEnvironment(env);
     p.setWorkingDirectory(runtimeDir());
     p.setStandardErrorFile(QProcess::nullDevice());
@@ -161,7 +167,7 @@ void ApplicationController::checkApp(bool install,bool automatic){
 
 void ApplicationController::checkCore(bool install){
 #ifndef Q_OS_ANDROID
-    if(updater.state()!=QProcess::NotRunning) return;
+    if(isConnected() || busy() || updater.state()!=QProcess::NotRunning) return;
     updateState="checking";
     emit changed();
     watchdog.start(120000);
@@ -291,7 +297,8 @@ void ApplicationController::parseSubscription(const QByteArray& payload){
             }
             if(scheme=="trojan" && tls.isEmpty()) tls="tls";
             if(scheme=="ss"){
-                if(link.password().isEmpty())continue;
+                if(link.password().isEmpty() || link.hasQuery() ||
+                   !QStringList{"aes-128-gcm","aes-256-gcm","chacha20-ietf-poly1305"}.contains(link.userName()))continue;
                 tls="aead";
             }
             if(scheme=="vmess"){
@@ -299,7 +306,13 @@ void ApplicationController::parseSubscription(const QByteArray& payload){
                 auto obj=QJsonDocument::fromJson(QByteArray::fromBase64(encoded,QByteArray::AbortOnBase64DecodingErrors)).object();
                 const int port=obj.value("port").toVariant().toInt();
                 if(obj.value("add").toString().isEmpty() || obj.value("id").toString().isEmpty() || port<1 || port>65535)continue;
-                if(obj.value("allowInsecure").toVariant().toBool() || obj.value("insecure").toVariant().toBool())continue;
+                bool unsafe=false;
+                for(auto it=obj.constBegin();it!=obj.constEnd();++it){
+                    const auto key=it.key().toLower();
+                    if((key=="allowinsecure" || key=="insecure" || key=="skip-cert-verify") &&
+                        it.value().toVariant().toBool())unsafe=true;
+                }
+                if(unsafe)continue;
                 if(!obj.value("ps").toString().isEmpty())route.title=obj.value("ps").toString();
                 net=obj.value("net").toString();
                 tls=obj.value("tls").toString();
@@ -323,7 +336,55 @@ void ApplicationController::parseSubscription(const QByteArray& payload){
         status("idle");
         emit loaded();
 }
+bool ApplicationController::checkIp(bool throughProxy){
+    if(ipRunning || busy() || throughProxy!=isConnected())return false;
+    if(throughProxy && (activePort<1024 || activePort>65535))return false;
+    const int port=throughProxy?activePort:0;
+    ipRunning=true;
+    emit ipBusyChanged();
+    auto finish=[this,throughProxy](const QByteArray& result){
+        const auto text=QString::fromLatin1(result.trimmed());
+        const QHostAddress address(text);
+        const bool valid=throughProxy==isConnected() && !busy() && text.size()<=15 &&
+            address.protocol()==QAbstractSocket::IPv4Protocol && address.toString()==text &&
+            address.isGlobal() && !address.isPrivateUse() && !address.isMulticast();
+        ipRunning=false;
+        emit ipBusyChanged();
+        emit ipChecked(throughProxy,valid?text:QString());
+    };
+#ifdef Q_OS_ANDROID
+    auto *watcher=new QFutureWatcher<QByteArray>(this);
+    connect(watcher,&QFutureWatcher<QByteArray>::finished,this,[watcher,finish]{
+        watcher->deleteLater();
+        finish(watcher->result());
+    });
+    watcher->setFuture(QtConcurrent::run([port]{
+        QByteArray data(16,Qt::Uninitialized);
+        data.resize(UPCheckIP(port,data.data()));
+        return data;
+    }));
+#else
+    auto *worker=new QProcess(this);
+    prepare(*worker);
+    worker->setArguments({"-I","-B","ip_check.py",throughProxy?QString::number(port):QStringLiteral("direct")});
+    connect(worker,&QProcess::finished,this,[worker,finish](int code,QProcess::ExitStatus exit){
+        worker->deleteLater();
+        finish(code==0 && exit==QProcess::NormalExit?worker->readAllStandardOutput():QByteArray());
+    });
+    connect(worker,&QProcess::errorOccurred,this,[worker,finish](QProcess::ProcessError error){
+        if(error==QProcess::FailedToStart){
+            worker->deleteLater();
+            finish(QByteArray());
+        }
+    });
+    QTimer::singleShot(12000,worker,&QProcess::kill);
+    worker->start();
+#endif
+    return true;
+}
+
 void ApplicationController::probe(int row,int seconds){
+    if(isConnected() || busy()){emit measured(row,-2);return;}
     if(pendingProbe) {
         pendingProbe->setProperty("done",true);
         pendingProbe->abort();
@@ -363,7 +424,14 @@ void ApplicationController::probe(int row,int seconds){
     socket->connectToHost(host,quint16(port));
 }
 void ApplicationController::startServer(int row,int port,const QString& mode,const QVariantMap& options){
-    if(busy()||isConnected()) return;
+    if(busy()||isConnected()||ipRunning) return;
+    if(pendingProbe){
+        pendingProbe->setProperty("done",true);
+        pendingProbe->abort();
+        pendingProbe->deleteLater();
+        pendingProbe=nullptr;
+    }
+    activePort=port;
     if(!available(mode)) return status("missing");
 #ifdef Q_OS_ANDROID
     auto config=androidConfig(model.rawAt(row),port);

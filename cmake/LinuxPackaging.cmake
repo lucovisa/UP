@@ -19,15 +19,11 @@ file(WRITE "${UP_DESKTOP_FILE}" "[Desktop Entry]
 Type=Application
 Name=UP
 Exec=UP
-Icon=up
+Icon=UP
 Categories=Network;
 Terminal=false
 ")
 
 install(FILES "${UP_DESKTOP_FILE}"
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
-)
-install(FILES "${UP_ICON_FILE}"
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps
-    RENAME up.png
 )

@@ -8,9 +8,17 @@ Item {
     property string filter:"main"
     property bool license:false
     property bool summary:false
-    readonly property var channels:["main","core","tunnel","subscription"]
+    readonly property var channels:["main","core","tunnel","subscription","settings","address"]
+    property bool proxyOnly:false
+    function showIp(){
+        filter="address"
+        summary=false
+        proxyOnly=app.api.connected
+        if(!app.api.ipBusy && !app.api.busy)consent.open()
+    }
+    onFilterChanged:app.revealIp=false
     onVisibleChanged:{license=false;summary=false}
-    function report(){summary=!summary}
+    function report(){app.revealIp=false;summary=!summary}
     function formatted(n){
         if(n===undefined)return "—"
         let unit=0
@@ -19,7 +27,38 @@ Item {
     }
     function logText(){
         if(summary)return "UP "+app.buildTag+"\n"+app.device+"\n"+app.modeLabel+"\n"+app.t(app.api.state)+"\n"+app.elapsed+"\n"+app.t("ping")+"   "+(app.ms(app.latency)||"—")
-        return app.events.filter(e=>filter==="main"||filter===e.group).map(e=>"["+e.time+"]   ["+app.t(e.group)+"]   "+app.t(e.key)).join("\n")
+        return app.events.filter(e=>filter==="main"||filter===e.group).map(function(e){
+            const detail=e.group==="address" && e.detail && !app.revealIp?"•••.•••.•••.•••":e.detail
+            return "["+e.time+"]   ["+app.t(e.group)+"]   "+app.t(e.key)+(detail?"    "+detail:"")
+        }).join("\n")
+    }
+    Popup {
+        id:consent
+        anchors.centerIn:Overlay.overlay
+        width:Math.min(440,page.app.width-24)
+        modal:true
+        focus:true
+        padding:18
+        background:Rectangle {radius:6;color:page.app.rowBg;border.color:page.app.edge}
+        contentItem:ColumnLayout {
+            spacing:16
+            Word {text:page.app.t("ipCheck");font.pixelSize:19;Layout.fillWidth:true}
+            Word {text:page.app.t(page.proxyOnly?"ipConsentProxy":"ipConsent");Layout.fillWidth:true;wrapMode:Text.Wrap;color:page.app.ink}
+            RowLayout {
+                Layout.alignment:Qt.AlignRight
+                UpButton {app:page.app;text:app.t("close");onClicked:consent.close()}
+                UpButton {
+                    app:page.app
+                    primary:true
+                    text:app.t("ipCheck")
+                    enabled:!app.api.ipBusy && !app.api.busy && page.proxyOnly===app.api.connected
+                    onClicked:{
+                        consent.close()
+                        page.app.checkAddress(page.proxyOnly)
+                    }
+                }
+            }
+        }
     }
     component Section:Word {Layout.fillWidth:true;Layout.topMargin:14;Layout.bottomMargin:7;textFormat:Text.PlainText}
     component Info:OptionRow {app:page.app;kind:"text"}
@@ -47,10 +86,6 @@ Item {
                 Section {text:page.app.t("traffic")}
                 Info {label:app.t("down");value:page.formatted(app.totals[0])}
                 Info {label:app.t("up");value:page.formatted(app.totals[1])}
-                Section {text:page.app.t("direct")}
-                Info {label:app.t("down");value:"—"}
-                Info {label:app.t("up");value:"—"}
-                Word {Layout.topMargin:10;Layout.fillWidth:true;wrapMode:Text.Wrap;color:page.app.sub;text:page.app.t("counterHint")}
             }
         }
         ColumnLayout {
@@ -58,12 +93,19 @@ Item {
             Layout.fillWidth:true
             Layout.fillHeight:true
             spacing:10
-            RowLayout {
-                Word {Layout.fillWidth:true;text:page.app.t("reportHint");wrapMode:Text.Wrap}
-                UpButton {app:page.app;text:app.t(page.summary?"logs":"report");onClicked:page.report()}
+            GridLayout {
+                Layout.fillWidth:true
+                columns:page.width<620?2:4
+                columnSpacing:6
+                rowSpacing:6
+                component LogButton:UpButton {app:page.app;Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0}
+                LogButton {text:app.api.ipBusy?app.t("checking"):app.t("ipCheck");primary:true;enabled:!app.api.busy&&!app.api.ipBusy;onClicked:page.showIp()}
+                LogButton {text:app.t(app.revealIp?"hideIp":"showIp");enabled:!page.summary && app.events.some(e=>e.group==="address"&&!!e.detail);onClicked:{const show=!app.revealIp;page.filter="address";app.revealIp=show}}
+                LogButton {text:app.t(page.summary?"logs":"report");onClicked:page.report()}
+                LogButton {text:app.t("clearLog");enabled:!app.api.ipBusy;onClicked:{page.summary=false;app.clearLog()}}
             }
             GridLayout {
-                columns:page.width<620?2:4
+                columns:page.width<500?2:page.width<900?3:6
                 columnSpacing:1
                 rowSpacing:1
                 Layout.fillWidth:true
@@ -77,7 +119,7 @@ Item {
                         Layout.minimumWidth:0
                         implicitHeight:34
                         onClicked:{page.summary=false;page.filter=modelData}
-                        contentItem:Word {text:page.app.t(channel.modelData);horizontalAlignment:Text.AlignHCenter;font.pixelSize:13}
+                        contentItem:Word {text:page.app.t(channel.modelData);horizontalAlignment:Text.AlignHCenter;font.pixelSize:14}
                         background:Rectangle {
                             color:page.filter===channel.modelData?page.app.bg:page.app.rowBg
                             border.color:page.app.edge
@@ -92,6 +134,8 @@ Item {
                 clip:true
                 TextArea {
                     text:page.logText()
+                    padding:14
+                    font.pixelSize:14
                     textFormat:TextEdit.PlainText
                     readOnly:true
                     selectByMouse:true
@@ -118,9 +162,7 @@ Item {
                 Info {label:app.t("kernel");value:app.kernelInfo;color:app.layer}
                 Info {label:app.t("arch");value:app.architecture}
                 Info {label:app.t("mode");value:app.modeLabel;color:app.layer}
-                OptionRow {app:page.app;label:app.t("audit");onInvoked:app.openSettings("audit")}
                 OptionRow {app:page.app;label:app.t("licenses");onInvoked:page.license=true}
-                Word {Layout.fillWidth:true;Layout.topMargin:12;wrapMode:Text.Wrap;text:page.app.t("privacy");color:page.app.sub}
             }
         }
         UpButton {app:page.app;visible:app.tab===5&&page.license;text:app.t("close");onClicked:page.license=false}

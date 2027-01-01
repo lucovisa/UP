@@ -1,7 +1,7 @@
 import os
+import base64
 import sys
 import json
-import base64
 import socket
 import unittest
 import tempfile
@@ -42,6 +42,13 @@ class Privacy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 engine.profile(invalid,10808)
 
+    def test_insecure_vmess(self):
+        for key in ['allowInsecure','insecure','skip-cert-verify','AllowInsecure']:
+            profile={'add':'example.org','port':443,'id':'test','tls':'tls',key:True}
+            link='vmess://'+base64.urlsafe_b64encode(json.dumps(profile).encode()).decode()
+            with self.assertRaises(ValueError):
+                engine.profile(link,10808)
+
     def test_do_not_replace_live_core(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(engine,'ROOT',Path(tmp)):
             (Path(tmp)/'tmp').mkdir()
@@ -74,16 +81,31 @@ class Privacy(unittest.TestCase):
             desktop=root/'UP.desktop'
             desktop.write_bytes((ROOT/'cmake/up.desktop.in').read_bytes())
             desktop.chmod(0o755)
-            png=b'\x89PNG\r\n\x1a\n'+bytes(8)+b'\x00\x00\x01\x00'*2
-            script=(ROOT/'runtime/launcher.py').read_text()
-            (data/'launcher.py').write_text(script.replace('ICON_DATA = ""','ICON_DATA = '+repr(base64.b64encode(png).decode())))
+            (data/'launcher.py').write_bytes((ROOT/'runtime/launcher.py').read_bytes())
+            original=desktop.read_bytes()
+            self.assertIn(b'Icon=UP\n',original)
             for folder in ('UP','Moved UP'):
                 if root.name!=folder:
                     root=root.rename(root.parent/folder)
                 subprocess.run([sys.executable,'-I','-B',root/'data/launcher.py'],check=True)
-                self.assertIn('Icon='+str(root/'data/up.ico'),(root/'UP.desktop').read_text().splitlines())
-                self.assertEqual((root/'data/up.ico').read_bytes()[22:],png)
+                self.assertEqual((root/'UP.desktop').read_bytes(),original)
+                self.assertFalse(any(f.suffix.lower() in ('.ico','.png','.svg') for f in root.rglob('*')))
+                self.assertEqual((root/'data/config/UP').stat().st_mode & 0o777,0o700)
                 self.assertEqual(list((root/'cache').iterdir()),[])
+
+
+    def test_refuse_linked_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            data=root/'data'
+            (data/'bin').mkdir(parents=True)
+            (data/'bin'/'UP').symlink_to('/bin/true')
+            (data/'config'/'UP').mkdir(parents=True)
+            (data/'config'/'UP'/'UP.conf').symlink_to(root/'outside')
+            (data/'launcher.py').write_bytes((ROOT/'runtime/launcher.py').read_bytes())
+            rc=subprocess.run([sys.executable,'-I','-B',data/'launcher.py']).returncode
+            self.assertEqual(rc,2)
+            self.assertFalse((root/'outside').exists())
 
 
 if __name__=='__main__':

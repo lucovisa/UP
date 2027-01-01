@@ -55,7 +55,7 @@ Rectangle {
         id:box
         anchors.centerIn:parent
         width:Math.min(770,parent.width)
-        height:Math.min(616,parent.height)
+        height:Math.min(content.implicitHeight+2*sheet.app.gutter+6,parent.height)
         color:sheet.app.rowBg
         MouseArea {anchors.fill:parent}
         ScrollView {
@@ -101,11 +101,11 @@ Rectangle {
                 ColumnLayout {
                     spacing:0
                     Layout.fillWidth:true
-                    OptionRow {app:sheet.app;color:app.rowBg;label:app.t("hideDetails");hint:app.t("hideHint");kind:"switch";checked:sheet.conceal;onFlipped:function(v){sheet.conceal=v}}
-                    OptionRow {app:sheet.app;color:app.rowBg;label:app.t("mask");hint:app.t("maskHint");kind:"switch";checked:sheet.masked;onFlipped:function(v){sheet.masked=v}}
-                    OptionRow {visible:!sheet.single;app:sheet.app;color:app.rowBg;label:app.t("save");hint:app.t("remember");kind:"switch";checked:sheet.save;onFlipped:function(v){sheet.save=v}}
+                    OptionRow {app:sheet.app;color:app.rowBg;label:app.t("hideDetails");kind:"switch";checked:sheet.conceal;onFlipped:function(v){sheet.conceal=v}}
+                    OptionRow {app:sheet.app;color:app.rowBg;label:app.t("mask");kind:"switch";checked:sheet.masked;onFlipped:function(v){sheet.masked=v}}
+                    OptionRow {visible:!sheet.single;app:sheet.app;color:app.rowBg;label:app.t("remember");kind:"switch";checked:sheet.save;onFlipped:function(v){sheet.save=v}}
                 }
-                Word {Layout.fillWidth:true;wrapMode:Text.Wrap;text:sheet.app.notice||sheet.app.t("hint");color:sheet.app.ink}
+                Word {Layout.fillWidth:true;wrapMode:Text.Wrap;visible:!!text;text:["badUrl","empty","networkError","loading","failed"].includes(sheet.app.api.state)?sheet.app.notice:"";color:sheet.app.ink}
                 UpButton {
                     app:sheet.app
                     Layout.topMargin:16

@@ -65,19 +65,30 @@ AbstractButton {
                         font.bold:!opt.enabled
                     }
                     background:Rectangle {
-                        color:opt.active?button.app.tint:opt.visualFocus?button.app.layer:"transparent"
+                        color:opt.active?button.app.tint:(opt.visualFocus||opt.hovered)?button.app.layer:"transparent"
                         Rectangle { visible:opt.active;width:3;height:20;anchors.verticalCenter:parent.verticalCenter;color:button.app.accent }
                         Rectangle {visible:!opt.enabled;height:1;width:parent.width;color:button.app.edge}
                     }
-                    onClicked:{button.app.opts.mode=modelData;button.app.opts.sync();selector.close()}
+                    onClicked:{button.app.setOption("mode",modelData);selector.close()}
                 }
             }
-            CheckBox {
+            Rectangle {Layout.fillWidth:true;implicitHeight:1;color:button.app.edge}
+            AbstractButton {
+                id:dns
                 Layout.fillWidth:true
-                enabled:button.app.mode!=="proxy"
+                implicitHeight:Math.max(42,contentItem.implicitHeight+12)
+                enabled:button.app.mode!=="proxy" && !button.app.locked
+                opacity:enabled?1:.52
                 text:button.app.t("localDns")
-                checked:button.app.opts.localDns
-                onToggled:button.app.opts.localDns=checked
+                Accessible.checkable:true
+                Accessible.checked:button.app.opts.localDns
+                onClicked:button.app.setOption("localDns",!button.app.opts.localDns)
+                background:Rectangle {radius:3;color:dns.hovered || dns.visualFocus?button.app.layer:"transparent"}
+                contentItem:RowLayout {
+                    spacing:10
+                    Word {Layout.leftMargin:9;Layout.fillWidth:true;text:dns.text;color:button.app.ink;wrapMode:Text.Wrap}
+                    UpSwitch {app:button.app;active:button.app.opts.localDns;Layout.rightMargin:9}
+                }
             }
         }
     }

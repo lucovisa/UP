@@ -18,12 +18,15 @@ class ApplicationController : public QObject {
     Q_PROPERTY(QString updateState MEMBER updateState NOTIFY changed)
     Q_PROPERTY(QString appUpdateState MEMBER appUpdateState NOTIFY appUpdateChanged)
     Q_PROPERTY(QString releaseTag MEMBER releaseTag NOTIFY appUpdateChanged)
+    Q_PROPERTY(bool ipBusy READ checkingIp NOTIFY ipBusyChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QAbstractItemModel* serversModel READ serversModel CONSTANT)
 public:
     explicit ApplicationController(QObject* parent=nullptr);
     ~ApplicationController() override;
     bool isConnected() const { return state=="online"; }
+    bool checkingIp() const { return ipRunning; }
+    Q_INVOKABLE bool checkIp(bool throughProxy);
     bool busy() const { return state=="loading" || state=="starting" || state=="stopping"; }
     QAbstractItemModel* serversModel(){ return &filtered; }
     Q_INVOKABLE void search(const QString& text){ filtered.setFilterFixedString(text.trimmed()); }
@@ -41,6 +44,8 @@ public:
     Q_INVOKABLE void probe(int row,int seconds);
 
 signals:
+    void ipBusyChanged();
+    void ipChecked(bool throughProxy,const QString& address);
     void versionRead(const QString& name,const QString& value);
     void measured(int row,int latency);
     void changed();
@@ -59,6 +64,8 @@ private:
     QTimer clientWatchdog;
     QTimer watchdog;
 #endif
+    bool ipRunning=false;
+    int activePort=0;
     int generation=0;
 };
 }

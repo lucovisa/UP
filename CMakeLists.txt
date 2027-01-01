@@ -94,6 +94,7 @@ qt_add_qml_module(UP
         src/ui/qml/PreferencesPane.qml
         src/ui/qml/Word.qml
         src/ui/qml/UpButton.qml
+        src/ui/qml/UpSwitch.qml
         src/ui/qml/NavIcon.qml
         src/ui/qml/SideBar.qml
         src/ui/qml/SubscriptionForm.qml

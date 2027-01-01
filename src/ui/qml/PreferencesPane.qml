@@ -54,14 +54,14 @@ ScrollView {
                 label:app.t("language")
                 choices:page.codes.map(k=>k==="auto"?app.t("auto"):app.catalogs[k].name||k)
                 index:Math.max(0,page.codes.indexOf(app.prefs.language))
-                onPicked:function(i){app.prefs.language=page.codes[i];app.prefs.sync()}
+                onPicked:function(i){app.setOption("language",page.codes[i])}
             }
             RowOption {
                 kind:"select"
                 label:app.t("theme")
                 choices:page.themes.map(k=>app.t(k))
                 index:Math.max(0,page.themes.indexOf(app.prefs.theme))
-                onPicked:function(i){app.prefs.theme=page.themes[i];app.prefs.sync()}
+                onPicked:function(i){app.setOption("theme",page.themes[i])}
             }
             RowOption {label:app.t("interface");onInvoked:page.category="appearance"}
             Section {text:page.app.t("tunnelSettings")}
@@ -75,14 +75,14 @@ ScrollView {
                 index:app.opts.ip
                 visible:!app.mobile
                 enabled:!app.locked
-                onPicked:function(i){app.opts.ip=i;app.opts.sync()}
+                onPicked:function(i){app.setOption("ip",i)}
             }
-            RowOption {label:"Inbounds";onInvoked:page.category="inbound"}
+            RowOption {label:app.t("inbound");onInvoked:page.category="inbound"}
             Section {text:page.app.t("advanced")}
             RowOption {label:app.t("appUpdates");onInvoked:page.category="appUpdates"}
             RowOption {visible:!app.mobile;label:app.t("updates");onInvoked:page.category="updates"}
             RowOption {label:app.t("subscription");onInvoked:page.category="subscription"}
-            RowOption {label:app.t("audit");onInvoked:page.category="audit"}
+            RowOption {label:app.t("ipCheck");onInvoked:app.openIp()}
             RowOption {label:app.t("ping");onInvoked:page.category="diagnostics"}
             Section {text:page.app.t("other")}
             RowOption {label:app.t("logs");onInvoked:app.tab=4}
@@ -96,7 +96,7 @@ ScrollView {
             visible:page.category==="appearance"
             Layout.fillWidth:true
             spacing:0
-            Section {text:page.app.t(page.app.dark?"dark":"light")+"   /   "+page.app.dict.name}
+            Item {implicitHeight:12}
             Toggle {key:"motion"}
             Toggle {key:"dense"}
             Toggle {key:"showProtocol"}
@@ -107,24 +107,20 @@ ScrollView {
             visible:page.category==="connection"
             Layout.fillWidth:true
             spacing:0
-            Section {text:page.app.t("mode")}
+            Item {implicitHeight:12}
             RowOption {kind:"mode";label:app.t("mode")}
             Toggle {key:"localDns";enabled:!app.locked;visible:app.mode!=="proxy"}
-            Note {text:page.app.t(page.app.mode==="proxy"?"scope":"tunNote")}
-            Note {text:page.app.t("dnsHint");visible:page.app.mode!=="proxy"}
             Section {visible:!page.app.mobile;text:page.app.t("components")}
             Repeater {
                 model:page.app.mobile?[]:["sing","tun2proxy"]
                 delegate:RowOption {
                     required property string modelData
-                    label:app.modeName(modelData)
-                    hint:app.t(app.hasHelper(modelData)?"refresh":"download")
+                    label:app.modeName(modelData)+"    "+app.t(app.hasHelper(modelData)?"refresh":"download")
                     enabled:!app.locked&&!app.updating
                     onInvoked:app.api.downloadHelper(modelData)
                 }
             }
-            Note {visible:!page.app.mobile;text:"GitHub    SagerNet/sing-box    ·    tun2proxy/tun2proxy"}
-            Note {text:page.app.t(page.app.api.updateState)}
+            Note {visible:!!page.app.api.updateState;text:page.app.t(page.app.api.updateState)}
         }
         ColumnLayout {
             visible:["applications","inbound","schemes","faq"].includes(page.category)
@@ -134,37 +130,21 @@ ScrollView {
             RowOption {label:"SOCKS5";kind:"text";value:"127.0.0.1:"+app.opts.port}
             RowOption {visible:page.category==="inbound";key:"port";label:app.t("port");kind:"number";low:1024;enabled:!app.locked}
             Toggle {visible:page.category==="inbound"&&!app.mobile;key:"udp";enabled:!app.locked}
-            Note {text:page.app.t("scope")}
-            Note {text:page.app.t("privacy")}
+            Note {visible:page.category==="faq";text:page.app.t("scope")}
+            Note {visible:page.category==="faq";text:page.app.t("privacy")}
             Section {visible:page.category==="faq"||page.category==="schemes";text:page.app.t("schemes")}
             Note {visible:page.category==="faq"||page.category==="schemes";text:"VLESS   ·   Trojan   ·   VMess   ·   Shadowsocks\nTCP   ·   WS   ·   gRPC   ·   XHTTP\nTLS   ·   Reality   ·   AEAD\nHTTPS   ·   Base64   ·   JSON"+(page.app.mobile?"":"   ·   Clash YAML")}
-            Note {visible:page.category==="faq";text:page.app.t("hint")+"\n\n"+page.app.t("tunNote")+"\n\n"+page.app.t("probeHint")}
+            Note {visible:page.category==="faq";text:["hint","storageNote","refreshNote","tunNote","dnsHint","probeHint","auditNote","counterHint"].map(k=>page.app.t(k)).join("\n\n")}
         }
         ColumnLayout {
             visible:page.category==="subscription"
             spacing:0
             Layout.fillWidth:true
-            Section {text:page.app.name||(!page.app.opts.hideHost && page.app.activeUrl.split("/")[2])||page.app.t("subscription")}
+            Section {text:page.app.name||(!page.app.opts.hideHost && (page.app.activeUrl.split("/")[2]||"").split(/[?#]/)[0])||page.app.t("subscription")}
             RowOption {label:app.t(app.activeUrl?"edit":"add");enabled:!app.locked;onInvoked:app.openLink()}
             Toggle {key:"onLaunch";enabled:!!app.prefs.subscriptionUrl}
             RowOption {label:app.t("hours");kind:"number";key:"hours";high:8760}
             RowOption {label:app.t("clear");warning:true;enabled:(app.hasNodes||!!app.activeUrl)&&!app.locked;onInvoked:app.forget()}
-            Note {text:page.app.t("storageNote")+" "+page.app.t("refreshNote")}
-        }
-        ColumnLayout {
-            visible:page.category==="audit"
-            spacing:0
-            Layout.fillWidth:true
-            Section {text:page.app.t("mode")}
-            RowOption {kind:"text";label:app.modeLabel;value:app.t(app.api.state);hint:app.t(app.mode==="proxy"?"scope":"tunNote")}
-            RowOption {kind:"text";label:app.t("inbound");value:"127.0.0.1:"+app.opts.port;hint:app.t("privacy")}
-            RowOption {kind:"text";visible:app.mode!=="proxy";label:app.t("localDns");value:app.t(app.opts.localDns?"on":"off");hint:app.t("dnsHint");warning:app.opts.localDns}
-            Section {text:page.app.t("advanced")}
-            RowOption {kind:"text";label:app.t("save");hint:app.t("remember");value:app.t(app.prefs.subscriptionUrl?"on":"off");warning:!!app.prefs.subscriptionUrl}
-            RowOption {kind:"text";label:app.t("autoProbe");hint:app.t("probeHint");value:app.t(app.opts.showLatency&&app.opts.autoProbe?"on":"off");warning:app.opts.showLatency&&app.opts.autoProbe}
-            RowOption {kind:"text";label:app.t("appUpdates");value:app.t(app.opts.appDays>0?"on":"off")}
-            RowOption {kind:"text";visible:!app.mobile;label:app.t("updates");value:app.t(app.opts.days>0?"on":"off")}
-            Note {text:page.app.t("auditNote")}
         }
         ColumnLayout {
             visible:page.category==="diagnostics"
@@ -172,10 +152,9 @@ ScrollView {
             Layout.fillWidth:true
             Section {text:"TCP"}
             Toggle {key:"showLatency"}
-            Toggle {key:"autoProbe";enabled:app.opts.showLatency}
+            Toggle {key:"autoProbe";enabled:app.opts.showLatency&&!app.locked}
             RowOption {label:app.t("timeout");kind:"number";key:"timeout";low:1;high:15}
-            RowOption {label:app.t("probe");hint:app.selected<0?app.t("choose"):app.server+"   "+app.ms(app.latency);enabled:app.selected>=0;onInvoked:app.measure()}
-            Note {text:page.app.t("probeHint")}
+            RowOption {label:app.t("probe")+"    "+app.ms(app.latency);enabled:app.selected>=0&&!app.locked;onInvoked:app.measure()}
         }
         ColumnLayout {
             visible:page.category==="appUpdates"
@@ -190,7 +169,6 @@ ScrollView {
                 key:"appInstall"
                 enabled:app.buildTag!=="&&" && !app.checkingApp && app.api.appUpdateState!=="appReady"
                 checked:app.buildTag!=="&&" && app.opts.appInstall
-                hint:app.t(app.buildTag==="&&"?"appUntagged":"appRestart")
             }
             RowOption {key:"appNotify";label:app.t("notify")}
             RowOption {
@@ -215,7 +193,7 @@ ScrollView {
             Toggle {key:"install"}
             Toggle {key:"notify"}
             RowOption {label:app.t(app.api.updateState==="available"?"apply":"check");enabled:!app.updating&&!app.locked;onInvoked:app.api.checkCore(app.api.updateState==="available")}
-            Note {text:page.app.t(page.app.api.updateState)}
+            Note {visible:!!page.app.api.updateState;text:page.app.t(page.app.api.updateState)}
         }
     }
     Popup {

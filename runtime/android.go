@@ -5,6 +5,9 @@ import (
     "sync"
     "io"
     "net/http"
+    "net/netip"
+    "net/url"
+    "strconv"
     "strings"
     "time"
     "unsafe"
@@ -78,6 +81,39 @@ func UPFetch(raw *C.char, output *C.char, limit C.int) C.int {
     }
     copy(unsafe.Slice((*byte)(unsafe.Pointer(output)),int(limit)),body)
     return C.int(len(body))
+}
+
+//export UPCheckIP
+func UPCheckIP(port C.int, output *C.char) C.int {
+    transport := &http.Transport{DisableKeepAlives:true, DisableCompression:true}
+    if port != 0 {
+        if port < 1024 || port > 65535 {
+            return 0
+        }
+        transport.Proxy = http.ProxyURL(&url.URL{Scheme:"socks5",Host:"127.0.0.1:"+strconv.Itoa(int(port))})
+    }
+    client := http.Client{
+        Transport: transport,
+        Timeout: 12*time.Second,
+        CheckRedirect: func(*http.Request, []*http.Request) error {return http.ErrUseLastResponse},
+    }
+    resp, err := client.Get("https://api.ipify.org/")
+    if err != nil {
+        return 0
+    }
+    defer resp.Body.Close()
+    if resp.StatusCode != 200 {
+        return 0
+    }
+    body, err := io.ReadAll(io.LimitReader(resp.Body,33))
+    if err != nil || len(body)>32 {
+        return 0
+    }
+    addr, err := netip.ParseAddr(strings.TrimSpace(string(body)))
+    if err != nil || !addr.Is4() || !addr.IsGlobalUnicast() || addr.IsPrivate() {
+        return 0
+    }
+    return C.int(copy(unsafe.Slice((*byte)(unsafe.Pointer(output)),16),addr.String()))
 }
 
 func main() {}

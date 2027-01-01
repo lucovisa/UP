@@ -20,7 +20,7 @@ LIMIT=384*1024**2
 UNPACK_LIMIT=1200*1024**2
 PREFIX='UP/data/app/'
 REQUIRED={'version.txt','bin/UP','start.py','app_update.py','engine.py','transport.py',
-          'helpers.py','clash.py','plugins/platforms/libqxcb.so','lib/libQt6Core.so.6'}
+          'helpers.py','clash.py','ip_check.py','plugins/platforms/libqxcb.so','lib/libQt6Core.so.6'}
 
 
 def version(tag):

@@ -123,10 +123,12 @@ jobs:
           python3 -I -B tests/test_modes.py
           python3 -I -B tests/test_app_update.py
           /usr/bin/python3 -I -B tests/privacy.py
+          python3 -I -B tests/test_ip.py
           python3 -I -B tests/bootstrap.py
           unset UP_BUILD_TOKEN
           python3 -I -B tests/runtime_test.py build/xray
           python3 -I -B tests/loopback.py build/xray
+          python3 -I -B tests/ip_loopback.py build/xray
 
       - name: Pack portable ZIP
         shell: bash
@@ -162,7 +164,6 @@ jobs:
           cp /usr/share/doc/python3-yaml/copyright UP/data/yaml/LICENSE
           printf 'proxies: []' | /usr/bin/python3 -I -B UP/data/clash.py | grep -q proxies
           test ! -f UP/data/Xray-LICENSE
-          sed -i "s|^ICON_DATA = .*|ICON_DATA = '$(base64 -w0 build/generated/up.png)'|" UP/data/launcher.py
           mkdir -p UP/data/languages
           if [ -d languages ]; then
             find languages -maxdepth 1 -type f -name '*.json' -exec cp -t UP/data/languages/ {} +
@@ -327,7 +328,7 @@ jobs:
           mv UP/data/{lib,plugins,qml,yaml} UP/data/app/
           mv UP/data/launcher.py UP/data/app/start.py
           mv UP/data/bootstrap.py UP/data/launcher.py
-          mv UP/data/{engine,helpers,clash,app_update,transport}.py UP/data/app/
+          mv UP/data/{engine,helpers,clash,app_update,transport,ip_check}.py UP/data/app/
           cp build/version.txt UP/data/app/
           cp -r UP/data/languages UP/data/app/
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
@@ -348,7 +349,7 @@ jobs:
           test -f UP/data/app/bin/UP
           test -x UP/data/bin/xray
           test -z "$(find UP -iname '*.zip' -print -quit)"
-          test -z "$(find UP -iname '*.png' -print -quit)"
+          test -z "$(find UP -type f \( -iname '*.png' -o -iname '*.ico' \) -print -quit)"
           test -d UP/data/languages
           test ! -e UP/data/config/UP/UP.conf
           test -f UP/data/languages/en.json
@@ -465,11 +466,8 @@ jobs:
           test -d "${APP_DIR}/cache"
           test -f "${APP_DIR}/UP.desktop"
           test "$(find "${APP_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')" = "cache data "
-          test ! -e "${APP_DIR}/cache/up.png"
-          grep -Fx "Icon=${APP_DIR}/data/up.ico" "${APP_DIR}/UP.desktop"
-          "${APP_DIR}/data/UP" --prepare-desktop
-          test -s "${APP_DIR}/data/up.ico"
-          grep -Fx "Icon=${APP_DIR}/data/up.ico" "${APP_DIR}/UP.desktop"
+          cmp cmake/up.desktop.in "${APP_DIR}/UP.desktop"
+          test -z "$(find "${APP_DIR}" -type f \( -iname '*.png' -o -iname '*.svg' -o -iname '*.ico' \) -print -quit)"
           desktop-file-validate "${APP_DIR}/UP.desktop"
           grep -q '^theme=auto' "${APP_DIR}/data/config/UP/UP.conf"
           grep -q '^language=auto' "${APP_DIR}/data/config/UP/UP.conf"

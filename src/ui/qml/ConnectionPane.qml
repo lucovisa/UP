@@ -37,9 +37,9 @@ Rectangle {
         id:power
         anchors.horizontalCenter:parent.horizontalCenter
         y:modes.y+modes.height+12
-        width:Math.max(98,Math.min(220,view.width-24,view.height-239))
+        width:Math.max(88,Math.min(232,view.width-24,footer.y-y-12))
         height:width
-        enabled:!view.app.api.busy
+        enabled:!view.app.api.busy && (!view.app.api.ipBusy || view.app.api.connected)
         text:view.app.t(view.app.api.connected?"stop":view.app.selected>=0?"start":view.app.hasNodes?"choose":"add")
         Accessible.name:text
         onClicked:view.app.action()
@@ -81,19 +81,18 @@ Rectangle {
                 c.reset()
                 c.scale(width/220,height/220)
                 function arc(r,a,b,w,col){c.beginPath();c.arc(110,110,r,a,b);c.lineWidth=w;c.strokeStyle=col;c.stroke()}
-                arc(109,-1.3,1.9,1,live?"#7265d4":"#44415f")
-                arc(109,3.1,5,1,night?"#34344d":"#a7aac4")
+                arc(108,0,2*Math.PI,1.5,live?"#8074ff":night?"#454462":"#b3b7ce")
                 let g=c.createLinearGradient(0,20,0,200)
-                g.addColorStop(0,night?"#20212a":"#eaedf5")
+                g.addColorStop(0,night?"#2b2e3b":"#dce1ef")
                 g.addColorStop(1,night?"#393f55":"#c3cadf")
-                arc(78,0,6.29,24,g)
-                arc(66,0,6.29,2,live?"#8b80eb":night?"#4a4e62":"#bdc1d6")
+                arc(78,0,2*Math.PI,24,g)
+                arc(66,0,2*Math.PI,2,live?"#8b80eb":night?"#4a4e62":"#bdc1d6")
             }
         }
         contentItem:Column {
             spacing:power.width>170?8:3
             topPadding:(power.height-implicitContentHeight)/2
-            readonly property int implicitContentHeight:sign.height+stateLabel.implicitHeight+(duration.visible?duration.implicitHeight:0)+spacing*(duration.visible?2:1)
+            readonly property int implicitContentHeight:sign.height+(stateLabel.visible?stateLabel.implicitHeight+spacing:0)+(duration.visible?duration.implicitHeight+spacing:0)
             NavIcon {
                 id:sign
                 width:Math.max(18,power.width*.13)
@@ -107,16 +106,16 @@ Rectangle {
                 width:parent.width*.56
                 anchors.horizontalCenter:parent.horizontalCenter
                 horizontalAlignment:Text.AlignHCenter
-                font.pixelSize:11
-                minimumPixelSize:8
-                fontSizeMode:Text.HorizontalFit
+                font.pixelSize:14
+                visible:power.width>=192 && !view.app.api.busy && implicitWidth<=width
                 color:view.app.sub
-                text:view.app.t(view.app.api.connected?"online":view.app.api.busy?view.app.api.state:"idle").toUpperCase()
+                text:view.app.t(view.app.api.connected?"online":view.app.api.busy?view.app.api.state:"idle")
             }
-            Word {id:duration;visible:view.app.api.connected;text:view.app.elapsed;anchors.horizontalCenter:parent.horizontalCenter;font.pixelSize:12;color:view.app.ink}
+            Word {id:duration;visible:view.app.api.connected && power.width>=156;text:view.app.elapsed;anchors.horizontalCenter:parent.horizontalCenter;font.pixelSize:14;color:view.app.ink}
         }
     }
     ColumnLayout {
+        id:footer
         width:parent.width-2*view.app.gutter
         anchors.horizontalCenter:parent.horizontalCenter
         anchors.bottom:parent.bottom
@@ -128,7 +127,7 @@ Rectangle {
             text:view.app.notice
             wrapMode:Text.Wrap
             maximumLineCount:view.height>=480?3:2
-            font.pixelSize:12
+            font.pixelSize:14
             horizontalAlignment:Text.AlignHCenter
             color:view.app.sub
         }
@@ -144,11 +143,11 @@ Rectangle {
         UpButton {
             app:view.app
             primary:true
-            Layout.preferredWidth:Math.min(192,parent.width)
+            Layout.preferredWidth:Math.min(Math.max(192,implicitWidth),parent.width)
             Layout.alignment:Qt.AlignHCenter
-            enabled:!app.api.busy
-            text:app.selected<0?app.t(app.hasNodes?"choose":app.activeUrl?"refresh":"add"):app.t("probe")+(app.latency!==-1?"   "+app.ms(app.latency):"")
-            onClicked:app.selected>=0?app.measure():app.action()
+            enabled:!app.api.busy && !app.api.ipBusy
+            text:app.api.connected?app.t("ipCheck"):app.selected<0?app.t(app.hasNodes?"choose":app.activeUrl?"refresh":"add"):app.t("probe")+(app.latency!==-1?"   "+app.ms(app.latency):"")
+            onClicked:app.api.connected?app.openIp():app.selected>=0?app.measure():app.action()
         }
     }
 }

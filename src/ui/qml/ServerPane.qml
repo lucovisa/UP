@@ -5,6 +5,7 @@ import QtQuick.Layouts
 Item {
     id:pane
     required property var app
+    function showActions(){actions.open()}
     function clear(){search.clear()}
     function focusSearch(){search.forceActiveFocus()}
     ColumnLayout {
@@ -43,7 +44,7 @@ Item {
                     required property string modelData
                     implicitWidth:27
                     implicitHeight:36
-                    enabled:modelData==="more"||pane.app.selected>=0
+                    enabled:modelData==="more"||(pane.app.selected>=0&&!pane.app.locked)
                     opacity:enabled?1:.4
                     text:pane.app.t(modelData==="ping"?"probe":"more")
                     ToolTip.text:text
@@ -53,13 +54,33 @@ Item {
                 }
             }
         }
+        component ActionItem:MenuItem {
+            id:item
+            implicitHeight:Math.max(36,contentItem.implicitHeight+12)
+            leftPadding:11
+            rightPadding:11
+            contentItem:Word {
+                text:item.text
+                color:item.enabled?pane.app.ink:pane.app.sub
+                opacity:item.enabled?1:.7
+                wrapMode:Text.Wrap
+            }
+            background:Rectangle {
+                radius:3
+                color:item.enabled && (item.highlighted || item.hovered || item.visualFocus)?pane.app.tint:"transparent"
+            }
+        }
         Menu {
             id:actions
+            width:Math.min(pane.width-2*pane.app.gutter,264)
             x:Math.max(0,pane.width-width-2*pane.app.gutter)
-            y:70
-            MenuItem { text:pane.app.t("add");enabled:!pane.app.locked;onTriggered:pane.app.openLink() }
-            MenuItem { text:pane.app.t("refresh");enabled:!!pane.app.activeUrl&&!pane.app.locked;onTriggered:pane.app.refresh() }
-            MenuItem { text:pane.app.t("subscription");onTriggered:pane.app.openSettings("subscription") }
+            y:search.parent.y+search.height+5
+            padding:5
+            background:Rectangle {radius:6;color:pane.app.rowBg;border.color:pane.app.edge}
+            enter:Transition {NumberAnimation {property:"opacity";from:0;to:1;duration:pane.app.opts.motion?100:0}}
+            ActionItem { text:pane.app.t("add");enabled:!pane.app.locked;onTriggered:pane.app.openLink() }
+            ActionItem { text:pane.app.t("refresh");enabled:!!pane.app.activeUrl&&!pane.app.locked;onTriggered:pane.app.refresh() }
+            ActionItem { text:pane.app.t("subscription");onTriggered:pane.app.openSettings("subscription") }
         }
         ListView {
             id:list
@@ -77,7 +98,7 @@ Item {
                 required property int latencyMs
                 readonly property bool chosen:pane.app.selected===Number(serverId)-1
                 width:list.width-7
-                height:pane.app.opts.dense?40:48
+                height:pane.app.opts.dense?40:pane.app.opts.showProtocol && !pane.app.hideDetails?54:46
                 enabled:!pane.app.locked
                 Accessible.name:title
                 onClicked:pane.app.choose(Number(serverId)-1,title,transportHint,latencyMs)
@@ -94,9 +115,9 @@ Item {
                         Layout.minimumWidth:0
                         spacing:2
                         Word {Layout.fillWidth:true;text:pane.app.cleanTitle(row.title);color:pane.app.ink}
-                        Word {Layout.fillWidth:true;visible:pane.app.opts.showProtocol && !pane.app.opts.dense && !pane.app.hideDetails;text:row.transportHint;color:pane.app.sub;font.pixelSize:10}
+                        Word {Layout.fillWidth:true;visible:pane.app.opts.showProtocol && !pane.app.opts.dense && !pane.app.hideDetails;text:row.transportHint;color:pane.app.sub;font.pixelSize:14}
                     }
-                    Word {visible:pane.app.opts.showLatency && row.latencyMs!==-1;text:pane.app.ms(row.latencyMs);color:pane.app.sub;font.pixelSize:11}
+                    Word {visible:pane.app.opts.showLatency && row.latencyMs!==-1;text:pane.app.ms(row.latencyMs);color:pane.app.sub;font.pixelSize:14}
                     NavIcon {shape:"next";pen:pane.app.sub;Layout.preferredWidth:14;Layout.preferredHeight:14;Layout.rightMargin:12}
                 }
             }

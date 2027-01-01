@@ -26,6 +26,9 @@ def profile(uri, port):
                     outbounds=[dict(protocol='shadowsocks',settings=dict(servers=[peer]),streamSettings=dict(network='tcp'))])
     if proto == 'vmess':
         data = json.loads(base64.urlsafe_b64decode(uri.split('://',1)[1].split('#')[0]+'==='))
+        if any(key.lower() in ('allowinsecure','insecure','skip-cert-verify') and
+               str(value).lower() not in ('0','false') for key,value in data.items()):
+            raise ValueError()
         host, remote, secret = data['add'], int(data['port']), data['id']
         q = dict(type=data.get('net') or 'tcp',security=data.get('tls'),sni=data.get('sni'),
                  host=data.get('host'),path=data.get('path'),fp=data.get('fp'))
