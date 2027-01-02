@@ -5,7 +5,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <QFutureWatcher>
 extern "C" int UPCheckIP(int,const char*,char*);
-extern "C" int UPFetch(const char*,char*,int);
+extern "C" int UPFetch(const char*,char*,int,char*);
 #endif
 #include "subscriptions/SubscriptionParser.hpp"
 #include "subscriptions/ProfilePolicy.hpp"
@@ -28,6 +28,9 @@ extern "C" int UPFetch(const char*,char*,int);
 #include <QRegularExpression>
 #include <QFile>
 #include <QSet>
+#include <QSaveFile>
+#include <QDateTime>
+#include <QUuid>
 #include <QVersionNumber>
 #include <QJsonArray>
 #include <QRandomGenerator>
@@ -41,9 +44,9 @@ static bool trustedBinary(const QString& path){
     struct stat item{};
     struct stat folder{};
     return ::lstat(QFile::encodeName(QFileInfo(path).absolutePath()).constData(),&folder)==0 &&
-           S_ISDIR(folder.st_mode) && folder.st_uid==geteuid() && !(folder.st_mode&S_IWOTH) &&
+           S_ISDIR(folder.st_mode) && folder.st_uid==geteuid() && !(folder.st_mode&(S_IWOTH|S_IWGRP)) &&
            ::lstat(QFile::encodeName(path).constData(),&item)==0 && S_ISREG(item.st_mode) &&
-           item.st_uid==geteuid() && item.st_nlink==1 && !(item.st_mode&S_IWOTH) &&
+           item.st_uid==geteuid() && item.st_nlink==1 && !(item.st_mode&(S_IWOTH|S_IWGRP)) &&
            QFileInfo(path).isExecutable();
 }
 
@@ -169,7 +172,7 @@ void ApplicationController::checkApp(bool install,bool automatic){
     });
     watcher->setFuture(QtConcurrent::run([]{
         QByteArray data(2097152,Qt::Uninitialized);
-        data.resize(UPFetch("https://api.github.com/repos/lucovisa/UP/releases/latest",data.data(),2097152));
+        data.resize(UPFetch("https://api.github.com/repos/lucovisa/UP/releases/latest",data.data(),2097152,nullptr));
         return data;
     }));
 #else
@@ -216,33 +219,189 @@ void ApplicationController::downloadHelper(const QString& mode){
     updater.start();
 #endif
 }
+bool ApplicationController::setLauncherIcon(bool enabled){
+#ifdef Q_OS_ANDROID
+    Q_UNUSED(enabled)
+    return false;
+#else
+    const auto data=QDir(dataDir()).canonicalPath();
+    if(data.isEmpty() || QFileInfo(data).fileName()!="data")return false;
+    const auto root=QFileInfo(data).absolutePath();
+    const auto image=data+"/launcher-icon.png";
+    QFile entry(root+"/UP.desktop");
+    QFile asset(":/up.png");
+    if(!trustedBinary(entry.fileName()) || !entry.open(QIODevice::ReadOnly) || entry.size()>32768 ||
+       !asset.open(QIODevice::ReadOnly) || image.contains(QRegularExpression("[\\x00-\\x1f]")))return false;
+    auto text=entry.readAll();
+    entry.close();
+    if(!text.startsWith("[Desktop Entry]\n") || !text.contains("\nName=UP\n") || text.count("\nIcon=")!=1)return false;
+    const auto start=text.indexOf("\nIcon=")+6;
+    const auto end=text.indexOf('\n',start);
+    if(end<start)return false;
+    const auto previous=text.mid(start,end-start);
+    if(previous!="UP" && !previous.endsWith("/data/launcher-icon.png"))return false;
+    const auto icon=asset.readAll();
+    if(!icon.startsWith("\x89PNG"))return false;
+    QFile existing(image);
+    const auto info=QFileInfo(existing);
+    if(info.isSymLink() || (info.exists() && (!info.isFile() || info.ownerId()!=geteuid() || info.size()>4194304)))return false;
+    const auto same=existing.open(QIODevice::ReadOnly) && existing.readAll()==icon;
+    existing.close();
+    if(!same && info.exists() && previous=="UP")return false;
+    if(enabled && !same){
+        QSaveFile out(image);
+        if(!out.open(QIODevice::WriteOnly) || out.write(icon)!=icon.size() || !out.commit())return false;
+    }
+    auto desired=enabled?image.toUtf8():QByteArray("UP");
+    desired.replace("\\","\\\\");
+    if(previous!=desired){
+        text.replace(start,end-start,desired);
+        QSaveFile out(entry.fileName());
+        if(!out.open(QIODevice::WriteOnly) || out.write(text)!=text.size() ||
+           !out.setPermissions(QFile::ReadOwner|QFile::WriteOwner|QFile::ExeOwner) || !out.commit())return false;
+    }
+    return enabled || !same || existing.remove();
+#endif
+}
+
+bool ApplicationController::tunReady() const {
+#ifdef Q_OS_ANDROID
+    return false;
+#else
+    QFile flags("/sys/class/net/up0/flags");
+    QFile owner("/sys/class/net/up0/owner");
+    if(::access("/dev/net/tun",R_OK|W_OK)!=0 || !QFile::exists("/sys/class/net/up0/tun_flags") ||
+       !flags.open(QIODevice::ReadOnly) || !(flags.readAll().trimmed().toUInt(nullptr,16)&1))return false;
+    if(owner.open(QIODevice::ReadOnly)){
+        const auto uid=owner.readAll().trimmed().toLongLong();
+        if(uid>=0 && uid!=geteuid())return false;
+    }
+    return true;
+#endif
+}
+
+void ApplicationController::setupTun(){
+#ifndef Q_OS_ANDROID
+    if(busy() || isConnected() || ipRunning)return;
+    if(tunReady())return status("tunReady");
+    if(!QFile::exists("/dev/net/tun") || !QFileInfo("/usr/bin/nmcli").isExecutable() ||
+       !QFileInfo("/usr/bin/pkexec").isExecutable())return status("tunTools");
+    if(QFile::exists("/sys/class/net/up0"))return status("tunConflict");
+    const auto uid=QString::number(geteuid());
+    const auto id=QUuid::createUuidV5(QUuid("{4d91ae70-44cd-49ed-8961-84a5630ec226}"),uid).toString(QUuid::WithoutBraces);
+    status("tunSetup");
+    auto *cmd=new QProcess(this);
+    QTimer::singleShot(120000,cmd,[cmd]{
+        if(cmd->state()!=QProcess::NotRunning)cmd->kill();
+    });
+    auto env=QProcessEnvironment();
+    env.insert("PATH","/usr/bin:/bin");
+    env.insert("LC_ALL","C");
+    cmd->setProcessEnvironment(env);
+    cmd->setWorkingDirectory("/");
+    cmd->setStandardInputFile(QProcess::nullDevice());
+    cmd->setStandardErrorFile(QProcess::nullDevice());
+
+    auto finish=[this,cmd](QString result){
+        cmd->deleteLater();
+        status(result);
+    };
+    connect(cmd,&QProcess::errorOccurred,this,[finish](QProcess::ProcessError e){
+        if(e==QProcess::FailedToStart)finish("tunTools");
+    });
+    connect(cmd,&QProcess::finished,this,[this,cmd,id,uid,finish](int code,QProcess::ExitStatus exit){
+        if(exit!=QProcess::NormalExit)return finish("tunError");
+        const auto stage=cmd->property("stage").toString();
+        if(stage.isEmpty() && code!=0)return finish("tunTools");
+        if(stage.isEmpty() && !cmd->readAllStandardOutput().split('\n').contains(id.toLatin1())){
+            if(QFile::exists("/sys/class/net/up0"))return finish("tunConflict");
+            cmd->setProperty("stage","add");
+            cmd->start("/usr/bin/pkexec",{"--disable-internal-agent","/usr/bin/nmcli","--wait","20",
+                       "connection","add","type","tun","ifname","up0","con-name","UP-up0",
+                       "connection.uuid",id,"tun.mode","tun","tun.owner",uid,"tun.pi","no",
+                       "ipv4.method","manual","ipv4.addresses","172.30.0.1/32","ipv4.never-default","yes",
+                       "ipv6.method","disabled","connection.autoconnect","yes"});
+            return;
+        }
+        if(stage=="add" && (code==126 || code==127))return finish("tunCancelled");
+        if(tunReady())return finish("tunReady");
+        if(code!=0 || stage=="activate")return finish("tunError");
+        cmd->setProperty("stage","activate");
+        cmd->start("/usr/bin/nmcli",{"--wait","20","connection","up","uuid",id});
+    });
+    cmd->start("/usr/bin/nmcli",{"--wait","5","--get-values","UUID","connection","show"});
+#endif
+}
+
 void ApplicationController::forget(){
     if(busy()||isConnected()) return;
     ++generation;
-    feed={};
+    cancelProbe();
+    feeds.clear();
     local={};
     suggested=-1;
     model.setFromSubscription({});
     status("idle");
 }
+static QString headerText(QByteArray bytes,int limit){
+    if(bytes.size()>4096)return {};
+    if(bytes.toLower().startsWith("base64:")){
+        bytes=bytes.mid(7).trimmed().replace('-','+').replace('_','/');
+        bytes=QByteArray::fromBase64(bytes,QByteArray::AbortOnBase64DecodingErrors);
+    }
+    if(!bytes.isValidUtf8())return {};
+    auto value=QString::fromUtf8(bytes).left(limit);
+    value.remove(QRegularExpression(QStringLiteral("[\\x00-\\x09\\x0b-\\x1f\\x7f\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}]")));
+    return value.trimmed();
+}
+
+static QVariantMap feedHeaders(const QByteArray& title,const QByteArray& usage,const QByteArray& note,const QByteArray& interval){
+    QVariantMap info{{"title",headerText(title,96)},{"notice",headerText(note,512)},
+                     {"loaded",QDateTime::currentMSecsSinceEpoch()}};
+    bool ok=false;
+    const auto hours=interval.toInt(&ok);
+    if(ok && hours>0 && hours<=8760)info["suggestedHours"]=hours;
+    if(usage.size()<=1024)for(auto field:usage.split(';')){
+        const auto pair=field.trimmed().split('=');
+        if(pair.size()!=2)continue;
+        const auto key=QString::fromLatin1(pair.first().trimmed().toLower());
+        const auto value=pair.last().trimmed().toULongLong(&ok);
+        if(!ok || value>9007199254740991ULL)continue;
+        if(key=="expire" && value>0 && value<253402300800ULL)info[key]=double(value)*1000;
+        if(key=="upload" || key=="download" || key=="total")info[key]=double(value);
+    }
+    return info;
+}
+
 void ApplicationController::fetchSubscription(const QString& url){
+    fetchGroup(url,"1");
+}
+void ApplicationController::fetchGroup(const QString& url,const QString& group,int previousRow){
     if(busy()||isConnected()||ipRunning) return;
+    retainRow=previousRow;
     localImport=false;
-    if(subscriptionHost(url).isEmpty())return status("badUrl");
-    const auto u=QUrl(url.trimmed(),QUrl::StrictMode).adjusted(QUrl::RemoveFragment);
+    const auto normalized=subscriptionUrl(url);
+    if(normalized.isEmpty() || !QRegularExpression("^[0-9]{1,14}$").match(group).hasMatch())return status("badUrl");
+    pendingGroup=group;
+    pendingInfo.clear();
+    const auto u=QUrl(normalized,QUrl::StrictMode);
     status("loading");
 #ifdef Q_OS_ANDROID
-    auto *watcher=new QFutureWatcher<QByteArray>(this);
-    connect(watcher,&QFutureWatcher<QByteArray>::finished,this,[this,watcher]{
+    using Response=QPair<QByteArray,QVariantMap>;
+    auto *watcher=new QFutureWatcher<Response>(this);
+    connect(watcher,&QFutureWatcher<Response>::finished,this,[this,watcher]{
         watcher->deleteLater();
-        auto data=watcher->result();
-        if(data.isEmpty()) return status("networkError");
-        parseSubscription(data);
+        const auto result=watcher->result();
+        if(result.first.isEmpty())return status("networkError");
+        pendingInfo=result.second;
+        parseSubscription(result.first);
     });
     watcher->setFuture(QtConcurrent::run([address=u.toEncoded()]{
         QByteArray data(4194304,Qt::Uninitialized);
-        data.resize(UPFetch(address.constData(),data.data(),4194304));
-        return data;
+        QByteArray meta(12288,0);
+        data.resize(UPFetch(address.constData(),data.data(),4194304,meta.data()));
+        const auto fields=QByteArray(meta.constData()).split(char(1));
+        return Response{data,feedHeaders(fields.value(0),fields.value(1),fields.value(2),fields.value(3))};
     }));
 #else
     QNetworkRequest req(u);
@@ -267,6 +426,8 @@ void ApplicationController::fetchSubscription(const QString& url){
         reply->deleteLater();
         if(reply->error()!=QNetworkReply::NoError || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200 || reply->bytesAvailable()>limit) return status("networkError");
         auto data=reply->readAll();
+        pendingInfo=feedHeaders(reply->rawHeader("profile-title"),reply->rawHeader("subscription-userinfo"),
+                                reply->rawHeader("announce"),reply->rawHeader("profile-update-interval"));
         decodeInput(data);
     });
 #endif
@@ -402,13 +563,15 @@ void ApplicationController::parseSubscription(const QByteArray& payload){
             route.title=QUrl::fromPercentEncoding(route.title.left(256).toUtf8()).simplified();
             route.title.remove(QRegularExpression(QStringLiteral("[\\p{Cc}\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}]")));
             if(net.isEmpty()) net="tcp";
-            if((scheme!="hy2" && !QStringList{"tcp","raw","ws","grpc","xhttp"}.contains(net)) || (tls!="tls" && tls!="reality" && tls!="aead")) continue;
+            if((scheme!="hy2" && !QStringList{"tcp","raw","ws","grpc","xhttp","httpupgrade"}.contains(net)) || (tls!="tls" && tls!="reality" && tls!="aead")) continue;
             route.transportHint=(scheme+" / "+net+" / "+tls).toUpper();
             route.id=QString::number(valid.routes.size()+1);
             valid.routes.append(route);
             if(valid.routes.size()==3000) break;
         }
         if(valid.routes.isEmpty()) return status("empty");
+        const auto retained=localImport?QString():model.rawAt(retainRow);
+        const auto retainedGroup=model.index(retainRow,0).data(ui::ServerListModel::GroupRole);
         suggested=-1;
         if(localImport){
             auto next=local;
@@ -419,23 +582,95 @@ void ApplicationController::parseSubscription(const QByteArray& payload){
                 seen.insert(route.rawUriOrJson);
                 next.routes.append(route);
             }
-            if(next.routes.size()+feed.routes.size()>3000)return status("tooMany");
+            if(next.routes.size()-local.routes.size()+model.rowCount()>3000)return status("tooMany");
             if(next.routes.size()==local.routes.size())return status("duplicate");
-            if(next.routes.size()==local.routes.size()+1)suggested=feed.routes.size()+local.routes.size();
+            suggested=model.rowCount();
             local=next;
         }else{
-            if(valid.routes.size()+local.routes.size()>3000)return status("tooMany");
-            feed=valid;
+            int offset=0,index=0;
+            for(const auto& f:feeds){
+                if(f.id==pendingGroup)break;
+                offset+=f.doc.routes.size();
+                ++index;
+            }
+            const auto replace=index<feeds.size();
+            const auto previous=replace?feeds.at(index).doc.routes.size():0;
+            if(model.rowCount()-previous+valid.routes.size()>3000 || (!replace && feeds.size()>=64))return status("tooMany");
+            Group group{pendingGroup,valid,pendingInfo};
+            if(replace)feeds[index]=group;
+            else feeds.append(group);
+            suggested=offset;
         }
-        auto combined=feed;
-        combined.routes.append(local.routes);
-        for(qsizetype i=0;i<combined.routes.size();++i)combined.routes[i].id=QString::number(i+1);
-        if(combined.routes.size()==1)suggested=0;
-        ++generation;
-        model.setFromSubscription(combined);
+        rebuild();
+        if(!retained.isEmpty()){
+            suggested=-1;
+            for(int i=0;i<model.rowCount();++i)
+                if(model.rawAt(i)==retained && model.index(i,0).data(ui::ServerListModel::GroupRole)==retainedGroup){suggested=i;break;}
+        }
         status("idle");
         emit loaded();
 }
+
+void ApplicationController::rebuild(){
+    cancelProbe();
+    subscriptions::SubscriptionDocument combined;
+    auto append=[&](const QString& id,const subscriptions::SubscriptionDocument& doc){
+        for(auto route:doc.routes){
+            route.id=QString::number(combined.routes.size()+1);
+            route.groupId=id;
+            combined.routes.append(route);
+        }
+    };
+    for(const auto& f:feeds)append(f.id,f.doc);
+    append("local",local);
+    ++generation;
+    model.setFromSubscription(combined);
+}
+QVariantMap ApplicationController::groupInfo(const QString& id) const {
+    if(id=="local")return {{"count",int(local.routes.size())},{"first",model.rowCount()-int(local.routes.size())}};
+    int offset=0;
+    for(const auto& group:feeds){
+        if(group.id!=id){offset+=group.doc.routes.size();continue;}
+        auto info=group.info;
+        info.insert("first",offset);
+        info.insert("count",int(group.doc.routes.size()));
+        return info;
+    }
+    return {};
+}
+bool ApplicationController::removeGroup(const QString& key){
+    if(isConnected() || busy() || ipRunning)return false;
+    if(key=="local")local={};
+    else if(!feeds.removeIf([&](const Group& f){return f.id==key;}))return false;
+    rebuild();
+    suggested=model.rowCount()?0:-1;
+    status("idle");
+    return true;
+}
+bool ApplicationController::removeNode(int row){
+    if(isConnected() || busy() || ipRunning || row<0 || row>=model.rowCount())return false;
+    int offset=row;
+    auto *doc=&local;
+    for(auto& f:feeds){
+        if(offset<f.doc.routes.size()){doc=&f.doc;break;}
+        offset-=f.doc.routes.size();
+    }
+    if(offset>=doc->routes.size())return false;
+    doc->routes.removeAt(offset);
+    rebuild();
+    suggested=qMin(row,model.rowCount()-1);
+    status("idle");
+    return true;
+}
+int ApplicationController::firstTcp(const QString& key) const {
+    for(int i=0;i<model.rowCount();++i){
+        auto item=model.index(i,0);
+        if(!key.isEmpty() && item.data(ui::ServerListModel::GroupRole).toString()!=key)continue;
+        if(!item.data(ui::ServerListModel::TransportHintRole).toString().startsWith("HY2 /"))return i;
+    }
+    return -1;
+}
+
 bool ApplicationController::checkIp(bool throughProxy){
     if(ipRunning || busy() || throughProxy!=isConnected())return false;
     if(throughProxy && (activePort<1024 || activePort>65535))return false;
@@ -452,7 +687,11 @@ bool ApplicationController::checkIp(bool throughProxy){
             address.isGlobal() && !address.isPrivateUse() && !address.isMulticast();
         ipRunning=false;
         emit ipBusyChanged();
-        emit ipChecked(throughProxy,valid?text:QString());
+        if(onlineProbe>=0){
+            const int row=onlineProbe;
+            onlineProbe=-1;
+            emit measured(row,valid?qMax(1,int(onlineClock.elapsed())):-2);
+        }else emit ipChecked(throughProxy,valid?text:QString());
     };
 #ifdef Q_OS_ANDROID
     auto *watcher=new QFutureWatcher<QByteArray>(this);
@@ -489,13 +728,21 @@ bool ApplicationController::checkIp(bool throughProxy){
     return true;
 }
 
+void ApplicationController::cancelProbe(){
+    if(!pendingProbe)return;
+    auto *socket=pendingProbe.data();
+    pendingProbe=nullptr;
+    socket->abort();
+    socket->deleteLater();
+}
 void ApplicationController::probe(int row,int seconds){
-    if(isConnected() || busy() || ipRunning){emit measured(row,-2);return;}
-    if(pendingProbe) {
-        pendingProbe->setProperty("done",true);
-        pendingProbe->abort();
-        pendingProbe->deleteLater();
-        pendingProbe=nullptr;
+    if(busy() || ipRunning || row<0 || row>=model.rowCount()){emit measured(row,-2);return;}
+    cancelProbe();
+    if(isConnected()){
+        onlineProbe=row;
+        onlineClock.start();
+        if(!checkIp(true)){onlineProbe=-1;emit measured(row,-2);}
+        return;
     }
     auto raw=model.rawAt(row);
     QUrl url(raw);
@@ -518,7 +765,7 @@ void ApplicationController::probe(int row,int seconds){
         socket->setProperty("done",true);
         pendingProbe=nullptr;
         if(epoch==generation){
-            const int ms=ok?int(clock.elapsed()):-2;
+            const int ms=ok?qMax(1,int(clock.elapsed())):-2;
             model.updateLatency(QString::number(row+1),ms);
             emit measured(row,ms);
         }
@@ -532,12 +779,7 @@ void ApplicationController::probe(int row,int seconds){
 }
 void ApplicationController::startServer(int row,int port,const QString& mode,const QVariantMap& options){
     if(busy()||isConnected()||ipRunning) return;
-    if(pendingProbe){
-        pendingProbe->setProperty("done",true);
-        pendingProbe->abort();
-        pendingProbe->deleteLater();
-        pendingProbe=nullptr;
-    }
+    cancelProbe();
     protectedSession=options.value("localAuth").toBool();
     if(protectedSession && (mode!="proxy" || options.value("udp").toBool() || localPassword.size()!=32))
         return status("authConflict");

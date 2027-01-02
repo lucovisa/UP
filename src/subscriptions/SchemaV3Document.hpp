@@ -13,6 +13,7 @@ struct RouteProfile {
     QString transportHint;
     QString rawUriOrJson;
     QJsonObject rawObject;
+    QString groupId;
 };
 
 struct SubscriptionDocument {

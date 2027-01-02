@@ -73,6 +73,7 @@ ScrollView {
                 onPicked:function(i){app.setOption("theme",page.themes[i])}
             }
             RowOption {label:app.t("interface");onInvoked:page.category="appearance"}
+            RowOption {visible:!!page.app.mods && !page.app.mobile;label:app.t("mods");onInvoked:page.category="mods"}
             Section {text:page.app.t("tunnelSettings")}
             RowOption {label:app.t("mode");onInvoked:page.category="connection"}
             RowOption {label:app.t("applications");onInvoked:page.category="applications"}
@@ -102,10 +103,48 @@ ScrollView {
             RowOption {label:app.t("about");onInvoked:app.tab=5}
         }
         ColumnLayout {
+            visible:page.category==="mods" && !!page.app.mods
+            Layout.fillWidth:true
+            spacing:0
+            Section {text:"data/mods/"}
+            RowOption {label:app.t("modReload");onInvoked:page.app.mods.refresh()}
+            Note {
+                visible:!!page.app.mods && !!page.app.mods.warning
+                text:visible ? page.app.t(page.app.mods.warning) : ""
+            }
+            Note {
+                visible:!!page.app.mods && !page.app.mods.entries.length && !page.app.mods.warning
+                text:page.app.t("modEmpty")
+            }
+            Repeater {
+                model:page.category==="mods" && page.app.mods ? page.app.mods.entries : []
+                delegate:RowOption {
+                    required property var modelData
+                    kind:modelData.error ? "text" : "switch"
+                    warning:!!modelData.error
+                    label:modelData.error ? modelData.id : modelData.name + (modelData.version ? "  " + modelData.version : "") + "  (" + modelData.id + ")"
+                    value:modelData.error ? page.app.t(modelData.error) : ""
+                    checked:modelData.enabled
+                    onFlipped:function(on){page.app.mods.setEnabled(modelData.id,on)}
+                }
+            }
+        }
+        ColumnLayout {
             visible:page.category==="appearance"
             Layout.fillWidth:true
             spacing:0
             Item {implicitHeight:12}
+            RowOption {
+                visible:!app.mobile
+                label:app.t("launcherIcon")
+                kind:"switch"
+                checked:app.prefs.launcherIcon
+                onFlipped:function(on){
+                    app.iconError=!app.api.setLauncherIcon(on)
+                    if(!app.iconError){app.prefs.launcherIcon=on;app.prefs.sync()}
+                }
+            }
+            Note {visible:page.app.iconError;text:page.app.t("iconError")}
             Toggle {key:"motion"}
             Toggle {key:"dense"}
             Toggle {key:"showProtocol"}
@@ -119,6 +158,13 @@ ScrollView {
             Item {implicitHeight:12}
             RowOption {kind:"mode";label:app.t("mode")}
             Toggle {key:"localDns";enabled:!app.locked;visible:app.mode!=="proxy"}
+            RowOption {
+                visible:!app.mobile
+                label:app.t("configureTun")
+                enabled:!app.locked
+                onInvoked:app.requestSetup()
+            }
+            Note {visible:!page.app.mobile && page.app.api.state.startsWith("tun");text:page.app.t(page.app.api.state)}
             Section {visible:!page.app.mobile;text:page.app.t("components")}
             Repeater {
                 model:page.app.mobile?[]:["sing","tun2proxy"]
@@ -189,7 +235,7 @@ ScrollView {
             Layout.fillWidth:true
             Section {text:page.app.name||(!page.app.opts.hideHost && (page.app.activeUrl.split("/")[2]||"").split(/[?#]/)[0])||page.app.t("subscription")}
             RowOption {label:app.t(app.activeUrl?"edit":"add");enabled:!app.locked;onInvoked:app.openLink(!!app.activeUrl)}
-            Toggle {key:"onLaunch";enabled:!app.opts.manualNetwork && !!app.prefs.subscriptionUrl}
+            Toggle {key:"onLaunch";enabled:!app.opts.manualNetwork && app.groups.some(g=>g.save)}
             RowOption {label:app.t("hours");kind:"number";key:"hours";high:8760}
             RowOption {label:app.t("clear");warning:true;enabled:(app.hasNodes||!!app.activeUrl)&&!app.locked;onInvoked:app.forget()}
         }

@@ -43,6 +43,10 @@ def check(binary):
                 else:
                     body=b'trojan://sample@example.org:443#Demo'
                     self.send_response(200)
+                    self.send_header('Profile-Title','base64:VGVzdCBGZWVk')
+                    self.send_header('Subscription-Userinfo','upload=100; download=300; total=1000; expire=1804377600')
+                    self.send_header('Announce','base64:U2FmZSB0ZXh0')
+                    self.send_header('Profile-Update-Interval','6')
                     self.send_header('Set-Cookie','session=test; Secure')
                     self.send_header('Content-Length',str(len(body)))
                     self.end_headers()
@@ -61,7 +65,7 @@ def check(binary):
         if result.returncode:
             print(result.stderr.decode(errors='replace')[-600:],file=sys.stderr)
             raise RuntimeError('Subscription transport check failed')
-        if observed!=[(first.server_port,path,None,None,None) for path in ('/ok','/same','/ok','/cross','/long')]:
+        if observed!=[(first.server_port,path,None,None,None) for path in ('/ok','/same','/ok','/cross','/long','/other')]:
             raise RuntimeError('Unexpected URL or request metadata')
         print('Local HTTPS trust, cookies, redirect and size checks passed')
 

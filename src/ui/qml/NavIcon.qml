@@ -52,6 +52,11 @@ Canvas {
             line([12,2,12,12]);break
         case "ping":
             c.beginPath();c.arc(12,13,9,2.5,6.92);c.stroke();line([11,14,17,8]);break
+        case "remove":line([4,6,20,6]);line([9,6,9,3,15,3,15,6]);line([6,6,7,21,17,21,18,6]);line([10,10,10,17]);line([14,10,14,17]);break
+        case "refresh":
+            c.beginPath();c.arc(12,12,8,-2.8,-.34);c.stroke()
+            c.beginPath();c.arc(12,12,8,.35,2.8);c.stroke()
+            line([19,4,20,10,14,9]);line([5,20,4,14,10,15]);break
         case "more":for(let i=5;i<21;i+=7)circle(i,12,.8);break
         case "search":circle(10,10,8);line([16,16,22,22]);break
         case "next":line([10,6,16,12,10,18]);break

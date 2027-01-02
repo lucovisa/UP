@@ -1,5 +1,7 @@
 #include "ApplicationController.hpp"
 #include <QBuffer>
+#include <QUrlQuery>
+#include <QRegularExpression>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QUrl>
@@ -55,12 +57,33 @@ QString ApplicationController::readQr(const QUrl& file) const{
     return QString::fromUtf8(text).trimmed();
 }
 
-QString ApplicationController::subscriptionHost(const QString& text) const{
-    if(text.size()>16384 || text.contains(QChar(u'\0')) || text.contains('\r') || text.contains('\n'))return {};
-    const QUrl url(text.trimmed(),QUrl::StrictMode);
+QString ApplicationController::subscriptionUrl(const QString& text) const{
+    auto input=text.trimmed();
+    if(input.size()>16384 || input.contains(QRegularExpression(R"([\x00-\x1f\x7f])")))return {};
+    const auto decode=[](const QString& value){return QUrl::fromPercentEncoding(value.toUtf8());};
+    if(input.startsWith("happ://add/",Qt::CaseInsensitive) || input.startsWith("hiddify://import/",Qt::CaseInsensitive)){
+        input=input.mid(input.indexOf('/',input.indexOf("://")+3)+1);
+        if(!input.startsWith("https://",Qt::CaseInsensitive))input=decode(input);
+    }else if(!input.startsWith("https://",Qt::CaseInsensitive)){
+        const QUrl wrapper(input,QUrl::StrictMode);
+        if(!wrapper.isValid() || !wrapper.userInfo().isEmpty() || wrapper.port()!=-1 ||
+           (!wrapper.path().isEmpty() && wrapper.path()!="/"))return {};
+        const auto key=wrapper.scheme()+"://"+wrapper.host();
+        if(!QStringList{"clash://install-config","clashmeta://install-config","sing-box://import-remote-profile",
+                        "v2rayng://install-config","hiddify://import","happ://add"}.contains(key))return {};
+        const auto values=QUrlQuery(wrapper).allQueryItemValues("url",QUrl::FullyDecoded);
+        if(values.size()!=1)return {};
+        input=values.first();
+    }
+    const QUrl url(input,QUrl::StrictMode);
     if(!url.isValid() || url.scheme()!="https" || url.host().isEmpty() || url.port()==0 ||
-       url.authority(QUrl::FullyEncoded).contains('@'))return {};
-    return url.authority(QUrl::FullyEncoded|QUrl::RemoveUserInfo);
+       url.authority(QUrl::FullyEncoded).contains('@') || input.contains('\\') ||
+       input.contains(QRegularExpression("%(00|0d|0a)",QRegularExpression::CaseInsensitiveOption)))return {};
+    return url.adjusted(QUrl::RemoveFragment).toString(QUrl::FullyEncoded);
+}
+
+QString ApplicationController::subscriptionHost(const QString& text) const{
+    return QUrl(subscriptionUrl(text)).authority(QUrl::FullyEncoded|QUrl::RemoveUserInfo);
 }
 
 QString ApplicationController::serverLink(const QVariantMap& fields) const{

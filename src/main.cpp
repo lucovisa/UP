@@ -3,6 +3,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QFontDatabase>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -18,6 +19,7 @@
 #include <QSysInfo>
 #include <QLocale>
 #if !defined(Q_OS_ANDROID)
+#include "app/ModLoader.hpp"
 #include <sys/stat.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -130,6 +132,7 @@ int main(int argc, char* argv[])
 #endif
 
     QGuiApplication app(argc, argv);
+    if(QFile::exists(":/NotoColorEmoji.ttf"))QFontDatabase::addApplicationFont(":/NotoColorEmoji.ttf");
     app.setApplicationName(QStringLiteral("UP"));
     QFile versionFile(":/version.txt");
     if(!versionFile.open(QIODevice::ReadOnly))return 4;
@@ -152,6 +155,13 @@ int main(int argc, char* argv[])
     for(const auto& key : {"Appearance/theme","Appearance/language"}){
         auto value = preferences.value(key,old.value(key,"auto")).toString();
         preferences.setValue(key,value=="system" ? QStringLiteral("auto") : value);
+    }
+    // Fill missing keys before Qt loads a partial settings group
+    const QVariantMap appearanceDefaults{{"subscriptionUrl",""},{"subscriptionName",""},{"savedFeeds",""},
+                                         {"conceal",false},{"launcherIcon",false}};
+    for(auto it=appearanceDefaults.cbegin();it!=appearanceDefaults.cend();++it){
+        const auto key="Appearance/"+it.key();
+        if(!preferences.contains(key))preferences.setValue(key,it.value());
     }
     preferences.sync();
     if(preferences.status()!=QSettings::NoError) return 2;
@@ -180,7 +190,13 @@ int main(int argc, char* argv[])
 
     up::app::ApplicationController controller;
 
+#ifndef Q_OS_ANDROID
+    up::app::ModLoader mods(QDir(resolvePortableBaseDir(argc, argv)).filePath("data/mods"), file);
+#endif
     QQmlApplicationEngine engine;
+#ifndef Q_OS_ANDROID
+    engine.rootContext()->setContextProperty("upMods", &mods);
+#endif
     engine.rootContext()->setContextProperty(QStringLiteral("upApp"), &controller);
     engine.rootContext()->setContextProperty("configFile",QUrl::fromLocalFile(file));
     QFile license(":/LICENSES/Xray-core-MPL-2.0.txt");
@@ -202,6 +218,11 @@ int main(int argc, char* argv[])
     engine.rootContext()->setContextProperty("translations",catalogs);
     engine.rootContext()->setContextProperty("systemLanguageName",QLocale::system().name());
     engine.rootContext()->setContextProperty("platformHints",app.styleHints());
+    QFile emojiLicense(":/emoji-license.txt");
+    if(emojiLicense.open(QFile::ReadOnly)){
+        const auto notices=engine.rootContext()->contextProperty("upLicense").toString();
+        engine.rootContext()->setContextProperty("upLicense",notices+"\n\nNoto Color Emoji\n"+QString::fromUtf8(emojiLicense.readAll()));
+    }
     QObject::connect(&engine,&QQmlApplicationEngine::objectCreated,&app,[logo](QObject* obj,const QUrl&){
         if(auto *window=qobject_cast<QWindow*>(obj)) window->setIcon(logo);
     });

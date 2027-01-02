@@ -111,7 +111,7 @@ def profile(uri, port):
         raise ValueError()
     network = q.get('type','tcp')
     security = q.get('security','tls' if proto == 'trojan' else '')
-    if security not in ('tls','reality') or network not in ('tcp','raw','ws','grpc','xhttp'):
+    if security not in ('tls','reality') or network not in ('tcp','raw','ws','grpc','xhttp','httpupgrade'):
         raise ValueError()
     if any(not isinstance(x,str) or any(ord(c)<32 for c in x) for x in (host,secret,*[v for v in q.values() if v is not None])):
         raise ValueError()
@@ -119,8 +119,8 @@ def profile(uri, port):
     if security == 'reality':
         tls.update(publicKey=q['pbk'],shortId=q.get('sid',''))
     stream = {'network':network,'security':security,security+'Settings':tls}
-    if network == 'ws':
-        stream['wsSettings'] = dict(path=q.get('path') or '/',host=q.get('host') or tls['serverName'])
+    if network in ('ws','httpupgrade'):
+        stream[network+'Settings'] = dict(path=q.get('path') or '/',host=q.get('host') or tls['serverName'])
     if network == 'grpc':
         stream['grpcSettings'] = dict(serviceName=q.get('serviceName') or q.get('path') or '')
     if network == 'xhttp':

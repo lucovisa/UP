@@ -25,6 +25,8 @@ QVariant ServerListModel::data(const QModelIndex& index, int role) const {
         return item.title;
     case TransportHintRole:
         return item.transportHint;
+    case GroupRole:
+        return item.groupId;
     case LatencyMsRole:
         return item.latencyMs;
     default:
@@ -37,6 +39,7 @@ QHash<int, QByteArray> ServerListModel::roleNames() const {
         {IdRole, "serverId"},
         {TitleRole, "title"},
         {TransportHintRole, "transportHint"},
+        {GroupRole,"groupId"},
         {LatencyMsRole, "latencyMs"}
     };
 }
@@ -51,6 +54,7 @@ void ServerListModel::setFromSubscription(const up::subscriptions::SubscriptionD
         ServerItem item;
         item.id = route.id.isEmpty() ? QString::number(++counter) : route.id;
         item.title = route.title.isEmpty() ? item.id : route.title;
+        item.groupId=route.groupId;
         item.transportHint = route.transportHint;
         item.rawUriOrJson = route.rawUriOrJson;
         m_items.append(item);

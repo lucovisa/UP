@@ -14,6 +14,7 @@ struct ServerItem {
     QString transportHint;
     QString rawUriOrJson;
     int latencyMs = -1;
+    QString groupId;
 };
 
 class ServerListModel : public QAbstractListModel {
@@ -24,6 +25,7 @@ public:
         IdRole = Qt::UserRole + 1,
         TitleRole,
         TransportHintRole,
+        GroupRole,
         LatencyMsRole
     };
 

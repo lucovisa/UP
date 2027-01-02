@@ -49,7 +49,7 @@ func UPStop() {
 }
 
 //export UPFetch
-func UPFetch(raw *C.char, output *C.char, limit C.int) C.int {
+func UPFetch(raw *C.char, output *C.char, limit C.int, metadata *C.char) C.int {
     client := http.Client{
         Transport: &http.Transport{DisableKeepAlives:true, MaxResponseHeaderBytes:65536},
         Timeout: 20*time.Second,
@@ -80,6 +80,14 @@ func UPFetch(raw *C.char, output *C.char, limit C.int) C.int {
     body, err := io.ReadAll(io.LimitReader(resp.Body,int64(limit)+1))
     if err!=nil || len(body)>int(limit) {
         return 0
+    }
+    if metadata != nil {
+        fields := []string{resp.Header.Get("Profile-Title"), resp.Header.Get("Subscription-Userinfo"),
+            resp.Header.Get("Announce"), resp.Header.Get("Profile-Update-Interval")}
+        encoded := strings.Join(fields, "\x01")
+        if len(encoded) < 12288 {
+            copy(unsafe.Slice((*byte)(unsafe.Pointer(metadata)),12288),encoded)
+        }
     }
     copy(unsafe.Slice((*byte)(unsafe.Pointer(output)),int(limit)),body)
     return C.int(len(body))

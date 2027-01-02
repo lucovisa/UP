@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QStringList>
 #include <QRegularExpression>
 
@@ -34,6 +35,41 @@ bool enabled(const Obj& obj,const QString& key){
 QString b64(const QString& text){
     return QString::fromLatin1(text.toUtf8().toBase64(QByteArray::Base64UrlEncoding|QByteArray::OmitTrailingEquals));
 }
+QString canonicalLink(const QString& uri){
+    const auto scheme=uri.section("://",0,0).toLower();
+    if(scheme!="trojan" && scheme!="vless" && scheme!="hy2")return uri;
+    QUrl link(uri);
+    if(!link.isValid() || link.host().isEmpty())return {};
+    bool changed=false;
+    if(scheme=="hy2" && link.port()==-1){link.setPort(443);changed=true;}
+    const QUrlQuery original(link);
+    if(original.queryItems().size()>64)return {};
+    QUrlQuery converted;
+    for(const auto& item:original.queryItems(QUrl::FullyEncoded)){
+        auto key=item.first;
+        auto value=item.second;
+        if(key=="peer" || key=="serverName" || key=="servername")key="sni";
+        if(scheme!="hy2"){
+            if(key=="network")key="type";
+            if(key=="publicKey")key="pbk";
+            if(key=="shortId")key="sid";
+            if(key=="fingerprint")key="fp";
+            if(key=="service_name")key="serviceName";
+            if(key=="type"){
+                value=value.toLower();
+                if(value=="websocket")value="ws";
+                if(value=="splithttp")value="xhttp";
+            }
+            if(key=="security")value=value.toLower();
+        }
+        changed|=item.first!=key || item.second!=value;
+        converted.addQueryItem(key,value);
+    }
+    if(!changed)return uri;
+    link.setQuery(converted);
+    return link.toString(QUrl::FullyEncoded);
+}
+
 QString ssLink(QString uri){
     QString body=uri.mid(5).section('#',0,0);
     if(body.contains('?') && !body.section('?',1).isEmpty()) return {};
@@ -173,18 +209,22 @@ SubscriptionFormat SubscriptionParser::detectFormat(const QByteArray& payload){
 
 bool SubscriptionParser::parse(const QByteArray& payload,SubscriptionDocument* out,QString* error){
     if(!out || payload.size()>4194304 || payload.contains('\0'))return false;
-    const auto data=unwrap(payload);
+    auto data=unwrap(payload);
+    data.replace("\r\n","\n").replace('\r','\n');
     QString issue;
     qsizetype budget=4194304;
     SubscriptionDocument result;
     auto add=[&](QString uri,QString title={}){
         uri=uri.trimmed();
+        if(uri.startsWith('<') && uri.endsWith('>'))uri=uri.mid(1,uri.size()-2).trimmed();
+        if(uri.startsWith("shadowsocks://",Qt::CaseInsensitive))uri="ss://"+uri.mid(14);
         if(uri.size()>16384 || !uri.contains("://") || result.routes.size()>=3000)return;
         if(uri.startsWith("hysteria2://",Qt::CaseInsensitive))uri="hy2://"+uri.mid(12);
         if(!QStringList{"ss","vmess","vless","trojan","hy2"}.contains(uri.section("://",0,0).toLower()))return;
         if(uri.contains(QChar(u'\0')) || uri.contains('\n') || uri.contains('\r'))return;
         if(title.isEmpty())title=uri.section('#',1);
         if(uri.startsWith("ss://",Qt::CaseInsensitive))uri=ssLink(uri);
+        uri=canonicalLink(uri);
         if(uri.isEmpty())return;
         RouteProfile route;
         route.id=QString::number(result.routes.size()+1);

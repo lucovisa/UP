@@ -93,8 +93,8 @@ inline QByteArray androidConfig(const QString& uri, int port,const QString& loca
         tls.insert("shortId",get("sid"));
     } else if(security!="tls") return {};
     Object stream{{"network",transport},{"security",security},{security+"Settings",tls}};
-    if(transport=="ws"){
-        stream.insert("wsSettings",Object{{"path",get("path","/")},{"host",get("host",get("sni",host))}});
+    if(transport=="ws" || transport=="httpupgrade"){
+        stream.insert(transport+"Settings",Object{{"path",get("path","/")},{"host",get("host",get("sni",host))}});
     } else if(transport=="grpc"){
         stream.insert("grpcSettings",Object{{"serviceName",get("serviceName",get("path"))}});
     } else if(transport=="xhttp"){

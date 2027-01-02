@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <QEventLoop>
 #include <QTimer>
+#include <QTcpServer>
 #include <QSslCertificate>
 #include <QSslConfiguration>
 
@@ -22,13 +23,13 @@ static QString vpn(const QByteArray& json){
 static void checkTransport(int port,const QString& cert){
     CHECK_UP(port>0 && port<=65535);
     const auto url=QString("https://127.0.0.1:%1").arg(port);
-    auto fetch=[&](up::app::ApplicationController& client,const QString& path,const QString& expected){
+    auto fetch=[&](up::app::ApplicationController& client,const QString& path,const QString& expected,const QString& id="1"){
         QEventLoop loop;
         const auto connection=QObject::connect(&client,&up::app::ApplicationController::changed,&loop,[&](){
             if(!client.busy())loop.quit();
         });
         QTimer::singleShot(4000,&loop,&QEventLoop::quit);
-        client.fetchSubscription(url+path);
+        client.fetchGroup(url+path,id);
         if(client.busy())loop.exec();
         QObject::disconnect(connection);
         CHECK_UP(client.property("state").toString()==expected);
@@ -51,6 +52,22 @@ static void checkTransport(int port,const QString& cert){
     fetch(client,"/cross","networkError");
     fetch(client,"/long","networkError");
     CHECK_UP(client.serversModel()->rowCount()==2);
+    const auto feed=client.groupInfo("1");
+    CHECK_UP(feed["title"]=="Test Feed" && feed["notice"]=="Safe text");
+    CHECK_UP(feed["upload"].toInt()==100 && feed["download"].toInt()==300);
+    CHECK_UP(feed["total"].toInt()==1000 && feed["suggestedHours"].toInt()==6);
+    CHECK_UP(feed["expire"].toLongLong()==1804377600000LL);
+    fetch(client,"/other","idle","2");
+    CHECK_UP(client.nodeCount()==3);
+    client.sortNames(true);
+    client.search("demo");
+    CHECK_UP(client.serversModel()->rowCount()==2);
+    CHECK_UP(client.removeGroup("1") && client.nodeCount()==2);
+    CHECK_UP(client.groupInfo("local")["count"].toInt()==1);
+    CHECK_UP(client.removeNode(0) && client.nodeCount()==1);
+    CHECK_UP(client.groupInfo("2")["count"].toInt()==0);
+    CHECK_UP(client.removeGroup("2") && !client.removeNode(-1));
+    CHECK_UP(client.groupInfo("local")["count"].toInt()==1);
 }
 
 int main(int argc,char** argv){
@@ -65,6 +82,36 @@ int main(int argc,char** argv){
     CHECK_UP(api.subscriptionHost("http://example.org").isEmpty());
     CHECK_UP(api.subscriptionHost("https://example.org:0/path").isEmpty());
     CHECK_UP(api.subscriptionHost("https://example.org/\nnext").isEmpty());
+    for(const QString prefix:QStringList{"clash://install-config?url=","clashmeta://install-config?url=",
+                   "hiddify://import/","happ://add/","v2rayng://install-config?url=","sing-box://import-remote-profile?url="}){
+        CHECK_UP(api.subscriptionUrl(prefix+"https%3A%2F%2Fexample.org%2Fa%3Fv%3D1%26k%3D2")=="https://example.org/a?v=1&k=2");
+        CHECK_UP(api.subscriptionUrl(prefix+"http%3A%2F%2Fexample.org%2Fa").isEmpty());
+    }
+    CHECK_UP(api.subscriptionUrl("happ://add/https://a.example/sub?p=1&v=2")=="https://a.example/sub?p=1&v=2");
+    CHECK_UP(api.subscriptionUrl("clash://install-config?url=https://a.example&url=https://b.example").isEmpty());
+    CHECK_UP(api.subscriptionUrl("happ://add/https://user:pass@example.org").isEmpty());
+    api.importProfiles("trojan://abc@example.org:443?peer=server.example&network=websocket#First\r<hy2://abc@example.org#Second>\rshadowsocks://aes-128-gcm:secret@example.net:443#Third",false);
+    CHECK_UP(api.nodeCount()==3 && api.firstTcp("local")==0);
+    api.forget();
+    api.importProfiles("vless://test@example.org:443?type=httpupgrade&security=TLS&serverName=example.org",false);
+    CHECK_UP(api.nodeCount()==1);
+    api.importProfiles("trojan://abc@example.org:443?peer=x&sni=y",false);
+    CHECK_UP(api.nodeCount()==1);
+    api.forget();
+    QTcpServer listener;
+    CHECK_UP(listener.listen(QHostAddress::LocalHost));
+    api.importProfiles(QString("trojan://test@127.0.0.1:%1#Local").arg(listener.serverPort()),false);
+    int delay=-1;
+    QEventLoop loop;
+    QObject::connect(&api,&up::app::ApplicationController::measured,&loop,[&](int row,int ms){
+        if(row==0)delay=ms;
+        loop.quit();
+    });
+    QTimer::singleShot(3000,&loop,&QEventLoop::quit);
+    api.probe(0,2);
+    if(delay==-1)loop.exec();
+    CHECK_UP(delay>0);
+    api.forget();
     CHECK_UP(api.sessionPassword().size()==32);
     CHECK_UP(api.sessionPassword()!=up::app::ApplicationController().sessionPassword());
     auto state=[&](){return api.property("state").toString();};

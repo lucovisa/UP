@@ -95,6 +95,7 @@ if(ANDROID)
     set_property(TARGET UP APPEND PROPERTY QT_ANDROID_EXTRA_LIBS "${CMAKE_CURRENT_BINARY_DIR}/libxray.so")
     target_link_libraries(UP PRIVATE log android xray)
 else()
+    list(APPEND UP_UI_SOURCES src/app/ModLoader.cpp src/app/ModLoader.hpp)
     qt_add_executable(UP src/main.cpp ${UP_UI_SOURCES})
 endif()
 
@@ -159,6 +160,14 @@ qt_add_resources(UP up_assets
 set_source_files_properties("${CMAKE_BINARY_DIR}/version.txt" PROPERTIES QT_RESOURCE_ALIAS "version.txt")
 qt_add_resources(UP release_version PREFIX "/" FILES "${CMAKE_BINARY_DIR}/version.txt")
 qt_add_resources(UP notices PREFIX "/" FILES LICENSES/Xray-core-MPL-2.0.txt third_party/quirc/LICENSE)
+
+set(EMOJI_FONT "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf")
+set(EMOJI_LICENSE "/usr/share/doc/fonts-noto-color-emoji/copyright")
+if(NOT ANDROID AND EXISTS "${EMOJI_FONT}" AND EXISTS "${EMOJI_LICENSE}")
+    set_source_files_properties("${EMOJI_FONT}" PROPERTIES QT_RESOURCE_ALIAS "NotoColorEmoji.ttf")
+    set_source_files_properties("${EMOJI_LICENSE}" PROPERTIES QT_RESOURCE_ALIAS "emoji-license.txt")
+    qt_add_resources(UP emoji PREFIX "/" FILES "${EMOJI_FONT}" "${EMOJI_LICENSE}")
+endif()
 
 qt_add_resources(UP languages PREFIX "/" FILES
     languages/en.json languages/ru.json languages/de.json languages/fr.json languages/es.json

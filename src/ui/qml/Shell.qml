@@ -26,8 +26,10 @@ ApplicationWindow {
         property string language:"auto"
         property string theme:"auto"
         property string subscriptionUrl:""
+        property string savedFeeds:""
         property string subscriptionName:""
         property bool conceal:false
+        property bool launcherIcon:false
     }
     Settings {
         id:options
@@ -53,7 +55,7 @@ ApplicationWindow {
         property int ip:0
         property bool motion:true
         property bool dense:false
-        property bool showProtocol:false
+        property bool showProtocol:true
         property bool sortNames:false
         onSortNamesChanged:if(win.api)win.api.sortNames(sortNames)
         property bool hideHost:true
@@ -69,7 +71,10 @@ ApplicationWindow {
     readonly property bool dark:prefs.theme==="dark" || (prefs.theme!=="light" && platformHints.colorScheme!==Qt.ColorScheme.Light)
     readonly property string localeCode:prefs.language==="auto"?systemLanguageName.split(/[-_]/)[0].toLowerCase():prefs.language
     readonly property var dict:catalogs[localeCode]||catalogs.en
-    function t(key){return dict[key]||catalogs.en[key]||key}
+    readonly property var mods: typeof upMods !== "undefined" ? upMods : null
+    readonly property var modValues: mods ? mods.values : ({})
+    readonly property var modLabels: (modValues.labels || {})[catalogs[localeCode] ? localeCode : "en"] || ({})
+    function t(key){return modLabels[key]||dict[key]||catalogs.en[key]||key}
     readonly property color bg:dark?"#181818":"#f5f5f7"
     readonly property color side:dark?"#202020":"#edeef2"
     readonly property color rowBg:dark?"#272727":"#ffffff"
@@ -79,7 +84,7 @@ ApplicationWindow {
     readonly property color edge:dark?"#464646":"#cccdd4"
     readonly property color ink:dark?"#f7f7f8":"#15161b"
     readonly property color sub:dark?"#b6b6bc":"#575963"
-    readonly property color accent:dark?"#8074ff":"#6558db"
+    readonly property color accent:dark?(modValues.accentDark || "#8074ff"):(modValues.accentLight || "#6558db")
     readonly property color contrastInk:"#ffffff"
     palette.window:side
     palette.windowText:ink
@@ -88,7 +93,7 @@ ApplicationWindow {
     palette.button:layer
     palette.base:layer
     palette.placeholderText:sub
-    palette.highlight:"#6558db"
+    palette.highlight:accent
     palette.highlightedText:"#f5f8f6"
     readonly property int effectivePolicy:options.manualNetwork?0:options.ipPolicy
     readonly property bool authConflict:options.localAuth && (mode!=="proxy" || options.udp)
@@ -113,7 +118,8 @@ ApplicationWindow {
     property string name:prefs.subscriptionName
     property bool localHidden:false
     property bool feedHidden:prefs.conceal
-    readonly property bool hideDetails:localHidden || feedHidden
+    readonly property bool hideDetails:localHidden || groups.some(g=>g.hidden)
+    property bool iconError:false
     property bool exporting:false
     property string exportResult:""
     property bool userLoad:false
@@ -134,6 +140,7 @@ ApplicationWindow {
     readonly property string architecture:upArch
     readonly property string notice:{
         if(!["idle","online"].includes(api.state))return t(api.state)
+        if(api.connected && mode!=="proxy")return t("tunScope")
         if(opts.appNotify && ["appAvailable","appManual","appReady","appError"].includes(api.appUpdateState))return updateMessage
         if(opts.notify && ["available","updated","updateError"].includes(api.updateState))return t(api.updateState)
         if(authConflict)return t("authConflict")
@@ -207,31 +214,49 @@ ApplicationWindow {
         samples=now
     }
     function flag(title){
-        const chars=title.trim()
-        if(chars.length<4)return ""
-        const a=chars.codePointAt(0)-127462,b=chars.codePointAt(2)-127462
-        if(a<0||b<0||a>25||b>25)return ""
-        const code=String.fromCharCode(a+65,b+65)
-        return ["NL","RU","DE","FR","IT","UA","PL","AT","JP","SE","FI","NO","US"].includes(code)?code:""
+        const txt=title.trim()
+        for(let i=0;i+3<txt.length;i++){
+            const a=txt.codePointAt(i)-127462,b=txt.codePointAt(i+2)-127462
+            if(a>=0 && a<26 && b>=0 && b<26)return String.fromCharCode(a+65,b+65)
+        }
+        const match=txt.match(/^(?:\[([A-Z]{2})\]|([A-Z]{2})(?=\s|[-|·]))/)
+        return match?(match[1]||match[2]):""
     }
-    function cleanTitle(title){return flag(title)?title.trim().slice(4).trim():title}
+    function cleanTitle(title){
+        if(!flag(title))return title
+        const clean=title.replace(/(?:\uD83C[\uDDE6-\uDDFF]){2}/g,"").replace(/^\s*\[[A-Z]{2}\]\s*/,"").trim()
+        return clean||flag(title)
+    }
     function reset(){
         if(locked || updating)return
         forget()
+        if(!mobile && prefs.launcherIcon && api.setLauncherIcon(false))prefs.launcherIcon=false
         prefs.theme="auto";prefs.language="auto";prefs.sync()
-        const defaults={port:10808,appDays:1,appInstall:true,appNotify:true,appChecked:0,appAttempt:0,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,localAuth:false,manualNetwork:false,mux:false,ip:0,motion:true,dense:false,showProtocol:false,sortNames:false,hideHost:true,onLaunch:false,hours:0,showLatency:true,ipPolicy:1,autoProbe:false,timeout:4}
+        const defaults={port:10808,appDays:1,appInstall:true,appNotify:true,appChecked:0,appAttempt:0,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,localAuth:false,manualNetwork:false,mux:false,ip:0,motion:true,dense:false,showProtocol:true,sortNames:false,hideHost:true,onLaunch:false,hours:0,showLatency:true,ipPolicy:1,autoProbe:false,timeout:4}
         for(let key in defaults)options[key]=defaults[key]
         options.sync()
         clearLog();samples=[];totals=[];rates=[];started=0;seconds=0
         tab=1
     }
-    property double lastFetch:Date.now()
+
     property bool hasNodes:false
     property string previous:""
     readonly property string elapsed:String(Math.floor(seconds/3600)).padStart(2,"0")+":"+String(Math.floor(seconds/60)%60).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0")
     function ms(v){return v===-1?"":v===-3?"…":v<0?"TCP ×":v+" ms"}
-    function measure(){
-        if(tcpProbe && selected>=0 && !locked){latency=-3;api.probe(selected,options.timeout)}
+    function measure(group,confirmed){
+        if(!canProbe)return
+        if(api.connected){
+            if(selected<0)return
+            if(!confirmed && effectivePolicy===0){servers.askProbe();return}
+            routeDelay=-3
+            api.probe(selected,options.timeout)
+            return
+        }
+        const row=group || selected<0?api.firstTcp(group||""):selected
+        if(row<0 || (row===selected && !tcpProbe)){servers.showUdp();return}
+        if(row===selected)latency=-3
+        else if(latency===-3)latency=-1
+        api.probe(row,options.timeout)
     }
     function choose(row,name,protocol,ms){
         selected=row
@@ -239,7 +264,7 @@ ApplicationWindow {
         scheme=protocol
         latency=ms
         tab=compact?0:1
-        if(!options.manualNetwork && options.autoProbe && options.showLatency)measure()
+        if(tcpProbe && !options.manualNetwork && options.autoProbe && options.showLatency)measure()
     }
     function openSettings(section){settings.category=section;tab=2}
     function openPrivacy(){
@@ -250,31 +275,144 @@ ApplicationWindow {
     function openLink(edit){
         if(!locked)form.begin(edit)
     }
-    function fetch(url,save,aliasName,hidden,manual,format){
+    property var groups:[]
+    property var collapsed:({})
+    property string pendingId:""
+    property string activeId:""
+    property double serial:Date.now()
+    property int revision:0
+    property int routeDelay:-1
+    property bool afterSetup:false
+    readonly property bool canProbe:!api.busy && !api.ipBusy && hasNodes
+    function source(id){return groups.find(g=>g.id===id)}
+    function details(id){
+        const epoch=revision
+        return api.groupInfo(id)
+    }
+    function displayName(id){
+        if(id==="local")return t("localProfiles")
+        const item=source(id)
+        return (item&&item.name)||details(id).title||t("subscription")
+    }
+    function toggleGroup(id){
+        let flags=Object.assign({},collapsed)
+        flags[id]=!flags[id]
+        collapsed=flags
+    }
+    function activateGroup(id){
+        const item=source(id)
+        activeId=item?id:""
+        activeUrl=item?item.url:""
+        feedHidden=item?item.hidden:false
+        name=item?item.name:""
+    }
+    function storeGroups(){
+        const keep=groups.filter(g=>g.save).map(g=>({id:g.id,url:g.url,name:g.name,hidden:g.hidden}))
+        prefs.savedFeeds=keep.length?JSON.stringify(keep):""
+        prefs.subscriptionUrl=""
+        prefs.subscriptionName=""
+        prefs.conceal=false
+        prefs.sync()
+    }
+    function restoreGroups(){
+        let saved=[]
+        try{saved=JSON.parse(prefs.savedFeeds||"[]")}catch(e){}
+        if(!Array.isArray(saved))saved=[]
+        if(!saved.length && prefs.subscriptionUrl)saved=[{id:"1",url:prefs.subscriptionUrl,name:prefs.subscriptionName,hidden:prefs.conceal}]
+        let list=[]
+        for(const entry of saved.slice(0,64)){
+            if(!entry || typeof entry.url!=="string" || !api.subscriptionHost(entry.url))continue
+            const id=String(entry.id)
+            if(!/^[0-9]{1,14}$/.test(id)||list.some(g=>g.id===id || g.url===entry.url))continue
+            list.push({id:id,url:entry.url,name:String(entry.name||"").slice(0,80),hidden:!!entry.hidden,
+                       save:true,last:options.onLaunch?0:Date.now(),waiting:options.onLaunch})
+        }
+        groups=list
+        if(list.length)activateGroup(list[0].id)
+    }
+    function addFeed(item){
+        const list=groups.slice()
+        const i=list.findIndex(g=>g.id===item.id)
+        if(i<0)list.push(item)
+        else list[i]=item
+        groups=list
+        storeGroups()
+    }
+    function selectFirst(){
+        const first=api.firstProfile()
+        if(first.title){selected=first.row;server=first.title;scheme=first.protocol}
+    }
+    function removeItem(id,row){
         if(locked)return
-        lastFetch=Date.now()
-        pending=format && format!=="subscription"?"":url.trim()
+        const old=selected
+        let retain=old
+        if(row>=0){
+            if(!api.removeNode(row))return
+            retain=old===row?-1:(old>row?old-1:old)
+        }else{
+            const first=api.groupInfo(id).first
+            const size=api.groupInfo(id).count||0
+            if(size && old>=first)retain=old>=first+size?old-size:-1
+            api.removeGroup(id)
+            if(id!=="local"){
+                groups=groups.filter(g=>g.id!==id)
+                storeGroups()
+                if(id===activeId)activateGroup(groups.length?groups[0].id:"")
+            }
+        }
+        revision++
+        if(!details("local").count)localHidden=false
+        hasNodes=api.nodeCount()>0
+        if(retain>=0 && retain<api.nodeCount()){
+            selected=retain
+            latency=-1
+        }else resetServer()
+    }
+    function fetch(url,save,aliasName,hidden,manual,format,group){
+        if(locked)return
+        pending=format==="subscription"?api.subscriptionUrl(url):""
+        if(format==="subscription"&&!pending)return
         pendingName=aliasName.trim()
         pendingHidden=hidden
-        remember=save && /^https:\/\//i.test(pending)
+        remember=save && !!pending
         userLoad=manual
-        if(format && format!=="subscription")api.importProfiles(url,format==="json")
-        else api.fetchSubscription(pending)
+        if(!pending){
+            pendingId=""
+            api.importProfiles(url,format==="json")
+            return
+        }
+        const same=groups.find(g=>g.url===pending)
+        pendingId=group || (same?same.id:String(++serial))
+        const item=source(pendingId)
+        if(item){item.last=Date.now();item.waiting=false}
+        api.fetchGroup(pending,pendingId,manual?-1:selected)
     }
-    function refresh(){if(activeUrl)fetch(activeUrl,!!prefs.subscriptionUrl,name,feedHidden,false)}
-    function resetServer(){selected=-1;server="";scheme="";latency=-1;servers.clear()}
+    function refresh(id){
+        const item=source(id||activeId)
+        if(item)fetch(item.url,item.save,item.name,item.hidden,false,"subscription",item.id)
+    }
+    function refreshNext(){
+        if(options.manualNetwork||locked||form.visible)return
+        const now=Date.now()
+        const due=groups.find(g=>g.waiting && options.onLaunch || options.hours>0 && now-g.last>=options.hours*3600000)
+        if(due)refresh(due.id)
+    }
+    function resetServer(){selected=-1;server="";scheme="";latency=-1;routeDelay=-1;servers.clear()}
     function forget(){
         if(locked)return
         api.forget()
-        prefs.subscriptionUrl=""
-        prefs.sync()
-        activeUrl=""
+        groups=[]
+        collapsed=({})
+        storeGroups()
+        activateGroup("")
         pending=""
         pendingName=""
         hasNodes=false
+        localHidden=false
+        revision++
         resetServer()
-        name="";localHidden=false;feedHidden=false;prefs.conceal=false;prefs.subscriptionName="";prefs.sync()
     }
+    function requestSetup(){afterSetup=false;servers.askTun()}
     function action(){
         if(api.connected)api.disconnectCore()
         else if(api.ipBusy)return
@@ -282,6 +420,7 @@ ApplicationWindow {
         else if(selected<0){tab=1;servers.focusSearch()}
         else if(authConflict)openSettings("inbound")
         else if(!ready)openSettings("connection")
+        else if(mode!=="proxy" && !api.tunReady()){afterSetup=true;servers.askTun()}
         else {
             baseline=""
             if(effectivePolicy===2){
@@ -300,7 +439,7 @@ ApplicationWindow {
     function schedule(){
         if(options.manualNetwork || locked || form.visible)return
         const now=Date.now()
-        if(!locked && !form.visible && activeUrl && options.hours>0 && now-lastFetch>=options.hours*3600000)refresh()
+        refreshNext()
         if(!locked && !checkingApp && api.appUpdateState!=="appReady" && options.appDays>0 &&
            (options.appChecked>now || now-options.appChecked>=86400000*options.appDays) &&
            (options.appAttempt>now || now-options.appAttempt>=3600000)){
@@ -319,7 +458,9 @@ ApplicationWindow {
     Component.onCompleted:{
         note("main","opened")
         api.sortNames(options.sortNames)
-        if(!options.manualNetwork && options.onLaunch && prefs.subscriptionUrl)refresh()
+        if(!mobile && prefs.launcherIcon)iconError=!api.setLauncherIcon(true)
+        restoreGroups()
+        if(!options.manualNetwork && options.onLaunch)Qt.callLater(refreshNext)
     }
     Timer {interval:15000;running:true;onTriggered:win.schedule()}
     Timer {interval:60000;running:true;repeat:true;onTriggered:win.schedule()}
@@ -346,7 +487,11 @@ ApplicationWindow {
             win.note("settings",name?"exported":"exportError")
             servers.showExport()
         }
-        function onMeasured(row,ms){if(win.selected===row)win.latency=ms}
+        function onMeasured(row,ms){
+            if(win.selected!==row)return
+            if(win.api.connected)win.routeDelay=ms
+            else win.latency=ms
+        }
         function onVersionRead(name,value){
             let next=Object.assign({},win.versions)
             next[name]=value
@@ -363,12 +508,17 @@ ApplicationWindow {
         function onChanged(){
             const s=win.api.state
             if(s!=="loading" && s!=="idle")win.pending=""
+            if(s==="tunReady" && win.afterSetup){
+                win.afterSetup=false
+                Qt.callLater(win.action)
+            }
+            if(s==="idle" || s==="networkError" || s==="empty")Qt.callLater(win.refreshNext)
             if(s!=="online" && s!=="starting")win.baseline=""
             if(s!==win.lastState){
                 win.lastState=s
                 win.note(["loading","badUrl","badJson","badInput","networkError","empty","invalidVpn","amneziaFree","amneziaService","amneziaAwg","amneziaUnsupported","duplicate","tooMany"].includes(s)?"subscription":win.mode==="proxy"?"core":"tunnel",s)
                 if(s==="online"){
-                    win.started=Date.now();win.samples=[];win.totals=[];win.rates=[]
+                    win.routeDelay=-1;win.started=Date.now();win.samples=[];win.totals=[];win.rates=[]
                     win.sample()
                     if(win.effectivePolicy===1 || win.effectivePolicy===2)win.checkAddress(true)
                     else win.baseline=""
@@ -385,23 +535,21 @@ ApplicationWindow {
         function onLoaded(){
             win.hasNodes=true
             if(win.pending){
-                win.activeUrl=win.pending
-                win.name=win.pendingName
-                win.feedHidden=win.pendingHidden
-                appearance.subscriptionUrl=win.remember?win.pending:""
-                appearance.subscriptionName=win.remember?win.name:""
-                appearance.conceal=win.remember&&win.feedHidden
-                appearance.sync()
-            }else win.localHidden=win.localHidden||win.pendingHidden
+                win.addFeed({id:win.pendingId,url:win.pending,name:win.pendingName,hidden:win.pendingHidden,
+                             last:Date.now(),save:win.remember,waiting:false})
+                if(win.userLoad || !win.activeId)win.activateGroup(win.pendingId)
+                if(win.userLoad && win.collapsed[win.pendingId])win.toggleGroup(win.pendingId)
+            }else{
+                win.localHidden=win.localHidden||win.pendingHidden
+                if(win.collapsed.local)win.toggleGroup("local")
+            }
+            win.revision++
             win.pending=""
             win.pendingName=""
             win.resetServer()
-            if(win.userLoad){
-                const first=win.api.firstProfile()
-                if(first.title){win.selected=first.row;win.server=first.title;win.scheme=first.protocol}
-            }
+            win.selectFirst()
             win.note("subscription","loaded")
-            if(win.userLoad||win.tab<2)win.tab=1
+            if(win.userLoad)win.tab=1
             form.dismiss()
         }
     }

@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "Ocean",
+  "version": "1.0",
+  "priority": 10,
+  "ui": {
+    "accentDark": "#25819A",
+    "accentLight": "#09677D",
+    "titleSize": 26,
+    "serverSize": 16,
+    "rowHeight": 60,
+    "flagSize": 26
+  },
+  "labels": {
+    "en": {
+      "servers": "My connections",
+      "search": "Find a server"
+    }
+  }
+}

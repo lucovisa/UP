@@ -24,7 +24,7 @@ Rectangle {
     readonly property bool manual:kind==="server"
     readonly property bool qr:kind==="qr"
     readonly property bool multiline:kind==="configs" || kind==="json"
-    readonly property bool remote:kind==="subscription" && /^https:\/\//i.test(address.text.trim())
+    readonly property bool remote:kind==="subscription" && !!address.text && !!app.api.subscriptionHost(address.text)
     readonly property var protocols:["vless","trojan","vmess","ss","hy2"]
     readonly property string protocol:protocols[protocolBox.currentIndex]||"vless"
     readonly property bool usable:manual?!!host.text.trim() && !!secret.text && port.acceptableInput:
@@ -59,7 +59,7 @@ Rectangle {
         if(editing){
             address.text=app.activeUrl
             titleField.text=app.name
-            save=!!app.prefs.subscriptionUrl
+            save=!!(app.source(app.activeId)||{}).save
         }
         conceal=editing && app.feedHidden
         scroll.contentItem.contentY=0
@@ -85,7 +85,7 @@ Rectangle {
             return
         }
         problem=""
-        if(/^https:\/\//i.test(data)){
+        if(app.api.subscriptionHost(data)){
             qrHost=app.api.subscriptionHost(data)
             if(!qrHost){
                 problem=app.t("badUrl")
@@ -108,13 +108,13 @@ Rectangle {
             if(!data){problem=app.t("badInput");return}
         }
         if(kind==="subscription" && !remote && data.includes("://") &&
-                !/^(ss|trojan|vmess|vless|hy2|hysteria2|vpn):\/\//i.test(data.trim())){
+                !/^<?(ss|shadowsocks|trojan|vmess|vless|hy2|hysteria2|vpn):\/\//i.test(data.trim())){
             problem=app.t("badUrl")
             return
         }
         submitted=true
         problem=""
-        app.fetch(data,remote && save,titleField.text,conceal,true,remote?"subscription":kind==="json"?"json":"configs")
+        app.fetch(data,remote && save,titleField.text,conceal,true,remote?"subscription":kind==="json"?"json":"configs",editing?app.activeId:"")
     }
     MouseArea {anchors.fill:parent;onClicked:if(!sheet.app.api.busy)sheet.dismiss()}
     FileDialog {
@@ -270,8 +270,8 @@ Rectangle {
                     onAccepted:sheet.submit()
                 }
                 Caption {
-                    visible:sheet.remote && !!sheet.qrHost
-                    text:sheet.app.t("qrTarget")+"  "+sheet.qrHost
+                    visible:sheet.remote && (!!sheet.qrHost || !/^https:/i.test(address.text))
+                    text:sheet.app.t("qrTarget")+"  "+sheet.app.api.subscriptionHost(address.text)
                     wrapMode:Text.WrapAnywhere
                 }
                 Caption {visible:sheet.multiline;text:sheet.app.t(sheet.kind==="json"?"json":"lines")}

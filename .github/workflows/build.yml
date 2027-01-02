@@ -65,6 +65,7 @@ jobs:
             libfreetype6-dev \
             python3-yaml \
             libglib2.0-bin \
+            fonts-noto-color-emoji \
             desktop-file-utils \
             librsvg2-bin \
             xvfb \

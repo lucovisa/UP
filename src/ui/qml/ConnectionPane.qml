@@ -145,10 +145,12 @@ Rectangle {
             primary:true
             Layout.preferredWidth:Math.min(Math.max(192,implicitWidth),parent.width)
             Layout.alignment:Qt.AlignHCenter
-            visible:app.api.connected || app.selected<0 || app.tcpProbe || app.pendingStart
-            enabled:!app.api.busy && (!app.api.ipBusy || app.api.connected)
-            text:app.api.connected?app.t("audit"):app.pendingStart?app.t("checking"):app.selected<0?app.t(app.hasNodes?"choose":app.activeUrl?"refresh":"add"):app.t("probe")+(app.latency!==-1?"   "+app.ms(app.latency):"")
-            onClicked:app.api.connected?app.openPrivacy():app.selected>=0?app.measure():app.action()
+            visible:true
+            enabled:!app.api.busy && !app.api.ipBusy
+            text:app.api.connected?app.t("probe")+(app.routeDelay===-1?"":"   "+(app.routeDelay===-2?"×":app.ms(app.routeDelay))):app.pendingStart?app.t("checking"):app.selected<0?app.t(app.hasNodes?"choose":app.activeUrl?"refresh":"add"):app.t("probe")+(app.latency!==-1?"   "+app.ms(app.latency):"")
+            onClicked:app.selected>=0?app.measure():app.action()
+            ToolTip.visible:hovered
+            ToolTip.text:app.t(app.api.connected?"onlineProbe":"probeHint")
         }
     }
 }

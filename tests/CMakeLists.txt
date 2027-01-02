@@ -25,3 +25,10 @@ add_executable(test_import test_import.cpp
 )
 target_link_libraries(test_import PRIVATE up_core up_qr Qt6::Gui)
 add_test(NAME test_import COMMAND test_import)
+
+if(NOT ANDROID)
+    add_executable(test_mods test_mods.cpp ../src/app/ModLoader.cpp ../src/app/ModLoader.hpp)
+    target_link_libraries(test_mods PRIVATE Qt6::Core)
+    add_test(NAME test_mods COMMAND test_mods "${PROJECT_SOURCE_DIR}/examples/ocean/mod.json")
+    set_tests_properties(test_mods PROPERTIES TIMEOUT 35)
+endif()

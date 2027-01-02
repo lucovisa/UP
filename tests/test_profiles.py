@@ -13,6 +13,14 @@ binary=Path(sys.argv.pop(1)).resolve() if len(sys.argv)>1 else None
 
 
 class ProfileTests(unittest.TestCase):
+    def test_httpupgrade(self):
+        for proto in ('trojan','vless'):
+            config=engine.profile(proto+'://abc@example.org:443?security=tls&type=httpupgrade&host=test.example&path=%2Fedge',10808)
+            stream=config['outbounds'][0]['streamSettings']
+            self.assertEqual(stream['httpupgradeSettings'],{'host':'test.example','path':'/edge'})
+            if binary:
+                engine.checked_config(binary,config)
+
     def test_hysteria(self):
         for scheme in ['hy2','hysteria2']:
             uri=scheme+'://pass%3Aword@example.org:443/?sni=example.org'
