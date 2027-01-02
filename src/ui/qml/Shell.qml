@@ -29,7 +29,6 @@ ApplicationWindow {
         property string savedFeeds:""
         property string subscriptionName:""
         property bool conceal:false
-        property bool launcherIcon:false
     }
     Settings {
         id:options
@@ -119,7 +118,6 @@ ApplicationWindow {
     property bool localHidden:false
     property bool feedHidden:prefs.conceal
     readonly property bool hideDetails:localHidden || groups.some(g=>g.hidden)
-    property bool iconError:false
     property bool exporting:false
     property string exportResult:""
     property bool userLoad:false
@@ -230,7 +228,6 @@ ApplicationWindow {
     function reset(){
         if(locked || updating)return
         forget()
-        if(!mobile && prefs.launcherIcon && api.setLauncherIcon(false))prefs.launcherIcon=false
         prefs.theme="auto";prefs.language="auto";prefs.sync()
         const defaults={port:10808,appDays:1,appInstall:true,appNotify:true,appChecked:0,appAttempt:0,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,localAuth:false,manualNetwork:false,mux:false,ip:0,motion:true,dense:false,showProtocol:true,sortNames:false,hideHost:true,onLaunch:false,hours:0,showLatency:true,ipPolicy:1,autoProbe:false,timeout:4}
         for(let key in defaults)options[key]=defaults[key]
@@ -458,7 +455,6 @@ ApplicationWindow {
     Component.onCompleted:{
         note("main","opened")
         api.sortNames(options.sortNames)
-        if(!mobile && prefs.launcherIcon)iconError=!api.setLauncherIcon(true)
         restoreGroups()
         if(!options.manualNetwork && options.onLaunch)Qt.callLater(refreshNext)
     }

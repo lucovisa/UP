@@ -74,6 +74,63 @@ class Desktop(unittest.TestCase):
         self.assertIn(b'E01',result.stderr)
         self.assertFalse(self.started.exists())
 
+    def test_desktop_repairs_and_launches(self):
+        for d in (self.root,self.data,self.app,self.data/'bin',self.app/'bin'):
+            d.chmod(0o775)
+        files=[self.desktop,self.data/'UP',self.data/'bin/xray',self.app/'bin/UP']
+        scripts=[self.data/'launcher.py',self.app/'start.py',self.app/'version.txt',self.app/'app_update.py']
+        for path in files+scripts:
+            path.chmod(0o664)
+        private=self.data/'unrelated'
+        private.write_text('leave alone')
+        private.chmod(0o640)
+        for arg in (self.desktop.as_uri(),str(self.desktop)):
+            result=subprocess.run(self.cmd+[arg],cwd=self.root.parent,env=self.env,
+                                  timeout=5,capture_output=True,check=True)
+            self.assertNotIn(b'--repair',result.stderr)
+            self.assertTrue(self.started.is_file())
+            self.started.unlink()
+            for path in files:
+                self.assertEqual(path.stat().st_mode&0o122,0o100)
+            for path in scripts:
+                self.assertEqual(path.stat().st_mode&0o133,0)
+            self.assertEqual(private.stat().st_mode&0o777,0o640)
+            self.assertFalse(any(f.suffix.lower() in ('.png','.ico','.svg') for f in self.root.rglob('*')))
+
+    def test_desktop_refuses_unsafe_target_before_repair(self):
+        path=self.data/'bin/xray'
+        path.unlink()
+        target=self.root.parent/'outside'
+        target.write_text('not a binary')
+        target.chmod(0o600)
+        self.root.chmod(0o775)
+        for kind in ('symlink','hardlink'):
+            with self.subTest(kind=kind):
+                if kind=='symlink':
+                    path.symlink_to(target)
+                else:
+                    os.link(target,path)
+                result=subprocess.run(self.cmd+[str(self.desktop)],env=self.env,timeout=5,capture_output=True)
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn(b'E04',result.stderr)
+                self.assertNotIn(b'python3',result.stderr)
+                self.assertEqual(target.stat().st_mode&0o777,0o600)
+                self.assertEqual(self.root.stat().st_mode&0o777,0o775)
+                self.assertFalse(self.started.exists())
+                path.unlink()
+
+    def test_noexec_error(self):
+        import runpy
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        loader=runpy.run_path(str(self.data/'launcher.py'))
+        binary=self.app/'bin/UP'
+        binary.chmod(0o600)
+        with patch('os.statvfs',return_value=SimpleNamespace(f_flag=os.ST_NOEXEC)):
+            with self.assertRaisesRegex(loader['LaunchError'],'E07'):
+                loader['repair_launch_files'](self.data)
+        self.assertEqual(binary.stat().st_mode&0o777,0o600)
+
     def test_repair(self):
         self.root.chmod(0o775)
         for path in (self.desktop,self.data/'UP',self.app/'bin/UP',self.data/'bin/xray'):

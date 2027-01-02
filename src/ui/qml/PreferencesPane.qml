@@ -134,17 +134,6 @@ ScrollView {
             Layout.fillWidth:true
             spacing:0
             Item {implicitHeight:12}
-            RowOption {
-                visible:!app.mobile
-                label:app.t("launcherIcon")
-                kind:"switch"
-                checked:app.prefs.launcherIcon
-                onFlipped:function(on){
-                    app.iconError=!app.api.setLauncherIcon(on)
-                    if(!app.iconError){app.prefs.launcherIcon=on;app.prefs.sync()}
-                }
-            }
-            Note {visible:page.app.iconError;text:page.app.t("iconError")}
             Toggle {key:"motion"}
             Toggle {key:"dense"}
             Toggle {key:"showProtocol"}

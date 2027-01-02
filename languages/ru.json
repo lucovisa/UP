@@ -213,8 +213,6 @@
   "tunCancelled": "Система не подтвердила настройку TUN.",
   "tunConflict": "Интерфейс up0 уже существует и недоступен. Его настройки сохранены.",
   "tunTools": "Нужны NetworkManager, pkexec, системный агент Polkit и поддержка TUN.",
-  "launcherIcon": "Значок UP.desktop в папке data",
-  "iconError": "Не удалось обновить значок ярлыка",
   "autoRefresh": "Автообновление",
   "tunScope": "В туннель идёт только трафик, направленный на up0.",
   "mods": "Моды",

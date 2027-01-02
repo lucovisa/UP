@@ -213,8 +213,6 @@
   "tunCancelled": "TUN-Einrichtung nicht autorisiert.",
   "tunConflict": "up0 ist bereits vorhanden und nicht verfügbar. Einstellungen bleiben unverändert.",
   "tunTools": "NetworkManager, pkexec, ein Polkit-Agent und TUN werden benötigt.",
-  "launcherIcon": "UP.desktop-Symbol in data",
-  "iconError": "Symbol konnte nicht aktualisiert werden",
   "autoRefresh": "Aktualisierung",
   "tunScope": "Nur über up0 geleiteter Verkehr nutzt den Tunnel.",
   "mods": "Mods",

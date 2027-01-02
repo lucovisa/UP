@@ -83,7 +83,7 @@ class Privacy(unittest.TestCase):
             desktop.chmod(0o755)
             (data/'launcher.py').write_bytes((ROOT/'runtime/launcher.py').read_bytes())
             original=desktop.read_bytes()
-            self.assertIn(b'Icon=UP\n',original)
+            self.assertIn(b'Icon=go-up-symbolic\n',original)
             for folder in ('UP','Moved UP'):
                 if root.name!=folder:
                     root=root.rename(root.parent/folder)

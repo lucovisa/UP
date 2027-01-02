@@ -20,6 +20,7 @@
 #include <QLocale>
 #if !defined(Q_OS_ANDROID)
 #include "app/ModLoader.hpp"
+#include <QSaveFile>
 #include <sys/stat.h>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -52,6 +53,42 @@ QString resolvePortableBaseDir(int argc, char* argv[])
         return dir.absolutePath();
     }
     return QDir::currentPath();
+}
+
+void retireLegacyIcon(const QString &baseDir)
+{
+    const auto path = QDir(baseDir).filePath("data/launcher-icon.png");
+    const auto desktop = QDir(baseDir).filePath("UP.desktop");
+    auto ownedFile = [](const QString &file) {
+        struct stat sb{};
+        return ::lstat(QFile::encodeName(file), &sb) == 0 && S_ISREG(sb.st_mode)
+            && sb.st_nlink == 1 && sb.st_uid == geteuid() && !(sb.st_mode & 0022);
+    };
+    if (!ownedFile(desktop)) return;
+    QFile entry(desktop);
+    if (!entry.open(QIODevice::ReadOnly) || entry.size() > 32768) return;
+    auto text = entry.readAll();
+    entry.close();
+    if (!text.startsWith("[Desktop Entry]\n") || !text.contains("\nName=UP\n")
+        || text.count("\nIcon=") != 1) return;
+    const auto start = text.indexOf("\nIcon=") + 6;
+    const auto end = text.indexOf('\n', start);
+    if (end < start) return;
+    const auto icon = text.mid(start, end - start);
+    if (icon.endsWith("/data/launcher-icon.png") || icon == "UP") {
+        text.replace(start, end - start, "go-up-symbolic");
+        QSaveFile out(desktop);
+        if (!out.open(QIODevice::WriteOnly) || out.write(text) != text.size()
+            || !out.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner)
+            || !out.commit()) return;
+    } else if (icon != "go-up-symbolic") return;
+
+    if (!ownedFile(path)) return;
+    QFile previous(path);
+    QFile embedded(":/up.png");
+    if (previous.open(QIODevice::ReadOnly) && embedded.open(QIODevice::ReadOnly)
+        && previous.size() == embedded.size() && previous.readAll() == embedded.readAll())
+        previous.remove();
 }
 
 bool setupPortableEnvironment(const QString& baseDir)
@@ -158,11 +195,16 @@ int main(int argc, char* argv[])
     }
     // Fill missing keys before Qt loads a partial settings group
     const QVariantMap appearanceDefaults{{"subscriptionUrl",""},{"subscriptionName",""},{"savedFeeds",""},
-                                         {"conceal",false},{"launcherIcon",false}};
+                                         {"conceal",false}};
     for(auto it=appearanceDefaults.cbegin();it!=appearanceDefaults.cend();++it){
         const auto key="Appearance/"+it.key();
         if(!preferences.contains(key))preferences.setValue(key,it.value());
     }
+#ifndef Q_OS_ANDROID
+    if (preferences.value("Appearance/launcherIcon", false).toBool())
+        retireLegacyIcon(resolvePortableBaseDir(argc, argv));
+#endif
+    preferences.remove("Appearance/launcherIcon");
     preferences.sync();
     if(preferences.status()!=QSettings::NoError) return 2;
     QVariantMap catalogs;

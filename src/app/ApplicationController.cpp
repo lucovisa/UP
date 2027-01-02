@@ -28,7 +28,6 @@ extern "C" int UPFetch(const char*,char*,int,char*);
 #include <QRegularExpression>
 #include <QFile>
 #include <QSet>
-#include <QSaveFile>
 #include <QDateTime>
 #include <QUuid>
 #include <QVersionNumber>
@@ -219,51 +218,6 @@ void ApplicationController::downloadHelper(const QString& mode){
     updater.start();
 #endif
 }
-bool ApplicationController::setLauncherIcon(bool enabled){
-#ifdef Q_OS_ANDROID
-    Q_UNUSED(enabled)
-    return false;
-#else
-    const auto data=QDir(dataDir()).canonicalPath();
-    if(data.isEmpty() || QFileInfo(data).fileName()!="data")return false;
-    const auto root=QFileInfo(data).absolutePath();
-    const auto image=data+"/launcher-icon.png";
-    QFile entry(root+"/UP.desktop");
-    QFile asset(":/up.png");
-    if(!trustedBinary(entry.fileName()) || !entry.open(QIODevice::ReadOnly) || entry.size()>32768 ||
-       !asset.open(QIODevice::ReadOnly) || image.contains(QRegularExpression("[\\x00-\\x1f]")))return false;
-    auto text=entry.readAll();
-    entry.close();
-    if(!text.startsWith("[Desktop Entry]\n") || !text.contains("\nName=UP\n") || text.count("\nIcon=")!=1)return false;
-    const auto start=text.indexOf("\nIcon=")+6;
-    const auto end=text.indexOf('\n',start);
-    if(end<start)return false;
-    const auto previous=text.mid(start,end-start);
-    if(previous!="UP" && !previous.endsWith("/data/launcher-icon.png"))return false;
-    const auto icon=asset.readAll();
-    if(!icon.startsWith("\x89PNG"))return false;
-    QFile existing(image);
-    const auto info=QFileInfo(existing);
-    if(info.isSymLink() || (info.exists() && (!info.isFile() || info.ownerId()!=geteuid() || info.size()>4194304)))return false;
-    const auto same=existing.open(QIODevice::ReadOnly) && existing.readAll()==icon;
-    existing.close();
-    if(!same && info.exists() && previous=="UP")return false;
-    if(enabled && !same){
-        QSaveFile out(image);
-        if(!out.open(QIODevice::WriteOnly) || out.write(icon)!=icon.size() || !out.commit())return false;
-    }
-    auto desired=enabled?image.toUtf8():QByteArray("UP");
-    desired.replace("\\","\\\\");
-    if(previous!=desired){
-        text.replace(start,end-start,desired);
-        QSaveFile out(entry.fileName());
-        if(!out.open(QIODevice::WriteOnly) || out.write(text)!=text.size() ||
-           !out.setPermissions(QFile::ReadOwner|QFile::WriteOwner|QFile::ExeOwner) || !out.commit())return false;
-    }
-    return enabled || !same || existing.remove();
-#endif
-}
-
 bool ApplicationController::tunReady() const {
 #ifdef Q_OS_ANDROID
     return false;

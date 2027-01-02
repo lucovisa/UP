@@ -213,8 +213,6 @@
   "tunCancelled": "Configuration TUN non autorisée.",
   "tunConflict": "up0 existe déjà et reste indisponible. Sa configuration est intacte.",
   "tunTools": "Nécessite NetworkManager, pkexec, un agent Polkit et TUN.",
-  "launcherIcon": "Icône UP.desktop dans data",
-  "iconError": "Impossible de mettre à jour l’icône",
   "autoRefresh": "Actualisation",
   "tunScope": "Seul le trafic dirigé vers up0 utilise le tunnel.",
   "mods": "Mods",

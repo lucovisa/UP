@@ -61,7 +61,6 @@ public:
     Q_INVOKABLE QVariantMap groupInfo(const QString& id) const;
     Q_INVOKABLE int nodeCount() const {return model.rowCount();}
     Q_INVOKABLE int firstTcp(const QString& id) const;
-    Q_INVOKABLE bool setLauncherIcon(bool enabled);
     Q_INVOKABLE bool tunReady() const;
     Q_INVOKABLE void setupTun();
     Q_INVOKABLE void fetchSubscription(const QString& url);

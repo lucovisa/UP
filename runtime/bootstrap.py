@@ -1,5 +1,6 @@
 """Portable entry point kept outside the versioned directory"""
 import ctypes
+import errno
 import fcntl
 import os
 from pathlib import Path
@@ -18,20 +19,20 @@ class LaunchError(ValueError):
 def report(code,desktop):
     ru=os.getenv('LC_ALL') or os.getenv('LC_MESSAGES') or os.getenv('LANG','')
     hints={
-        'E02':('Недостаточно прав или нет разрешения на запуск. В папке UP выполните',
-               'Unsafe permissions or missing execute bit. In the UP folder run'),
+        'E02':('Не удалось восстановить права. Распакуйте UP в отдельную папку в домашнем каталоге.',
+               'Could not restore file permissions. Extract UP into its own folder in your home directory.'),
         'E03':('Файлы UP отсутствуют. Распакуйте весь архив заново.',
                'Missing UP files. Extract the complete release again.'),
         'E04':('Обнаружена ссылка, неверный владелец или повреждённый файл. Распакуйте UP в новую личную папку.',
                'Unsafe file, wrong owner or invalid data. Extract UP in a fresh private folder.'),
-        'E05':('Нет доступа к файлам. Проверьте права на запись и запуск на диске.',
-               'Check that this filesystem allows writing and executing files.'),
-        'E06':('Не удалось запустить UP. Для диагностики выполните в папке UP',
-               'UP could not start. For diagnostics run in the UP folder')
+        'E05':('Нет доступа к папке UP. Распакуйте архив в новую папку на локальном диске с правом записи.',
+               'Cannot access UP. Extract the archive into a new writable folder on a local disk.'),
+        'E06':('UP не запустился. Распакуйте архив полностью в новую папку и откройте UP.desktop.',
+               'UP could not start. Extract the full archive into a new folder and open UP.desktop.'),
+        'E07':('На этом диске запрещён запуск программ. Перенесите всю папку UP на диск, где запуск разрешён.',
+               'This volume blocks execution. Move the entire UP folder to a volume that allows running applications.')
     }
     message='UP '+code+'  '+hints[code][0 if ru.lower().startswith('ru') else 1]
-    if code in ('E02','E06'):
-        message+='\npython3 -I -B data/launcher.py'+(' --repair' if code=='E02' else '')
     print(message,file=sys.stderr,flush=True)
     if not desktop or not (os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY')):
         return
@@ -48,46 +49,60 @@ def report(code,desktop):
             continue
 
 
-def owned(path,directory=False,repair=False,executable=False):
+def metadata(path,directory=False):
     mode=path.lstat()
     valid=stat.S_ISDIR(mode.st_mode) if directory else stat.S_ISREG(mode.st_mode) and mode.st_nlink==1
-    if not valid or mode.st_uid!=os.geteuid():
+    if not valid or mode.st_uid!=os.geteuid() or mode.st_mode&stat.S_ISUID:
         raise ValueError()
-    if not mode.st_mode&0o022 and (not executable or mode.st_mode&stat.S_IXUSR):
-        return
-    if not repair:
+    return mode
+
+
+def owned(path,directory=False,executable=False):
+    mode=metadata(path,directory)
+    if mode.st_mode&0o022 or (executable and not mode.st_mode&stat.S_IXUSR):
         raise LaunchError()
-    flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
-    if directory:
-        flags|=os.O_DIRECTORY
-    fd=os.open(path,flags)
-    try:
-        info=os.fstat(fd)
-        if not os.path.samestat(info,mode) or info.st_uid!=os.geteuid():
-            raise ValueError()
-        bits=info.st_mode&0o755
-        if executable:
-            bits|=stat.S_IXUSR
-        os.fchmod(fd,bits)
-    finally:
-        os.close(fd)
-    owned(path,directory,executable=executable)
 
 
 def repair_launch_files(data):
     root=data.parent
     if root==Path.home().resolve() or root==Path('/'):
         raise ValueError()
-    if not (root/'UP.desktop').is_file() or not (data/'app/bin/UP').is_file() or not (data/'bin/xray').is_file():
-        raise FileNotFoundError()
-    for folder in (root,data,data/'bin',data/'app',data/'app/bin'):
-        owned(folder,True,repair=True)
-    for name in ('launcher.py','app/start.py','app/app_update.py','app/version.txt'):
-        owned(data/name,repair=True)
-    for item in (root/'UP.desktop',data/'UP',data/'app/bin/UP',data/'bin/xray'):
-        owned(item,repair=True,executable=True)
+    folders=[root,data,data/'bin',data/'app',data/'app/bin']
     if os.path.lexists(data/'state'):
-        owned(data/'state',True,repair=True)
+        folders.append(data/'state')
+    scripts=[data/name for name in ('launcher.py','app/start.py','app/app_update.py','app/version.txt')]
+    binaries=[root/'UP.desktop',data/'UP',data/'app/bin/UP',data/'bin/xray']
+    changes=[]
+    # Validate the full list before changing permissions
+    for path in folders+scripts+binaries:
+        folder=path in folders
+        info=metadata(path,folder)
+        if not folder and info.st_mode&stat.S_ISGID:
+            raise ValueError()
+        bits=stat.S_IMODE(info.st_mode)&~0o022
+        if folder:
+            bits|=0o700
+        if path in binaries:
+            bits|=stat.S_IXUSR
+        if bits!=stat.S_IMODE(info.st_mode):
+            changes.append((path,info,bits,folder))
+    if os.statvfs(data/'app/bin/UP').f_flag & os.ST_NOEXEC:
+        raise LaunchError('E07')
+    for path,info,bits,folder in changes:
+        flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
+        fd=os.open(path,flags | (os.O_DIRECTORY if folder else 0))
+        try:
+            current=os.fstat(fd)
+            if (not os.path.samestat(info,current) or current.st_uid!=os.geteuid()
+                or current.st_nlink!=info.st_nlink or current.st_mode!=info.st_mode):
+                raise ValueError()
+            os.fchmod(fd,bits)
+            if stat.S_IMODE(os.fstat(fd).st_mode)!=bits:
+                raise LaunchError()
+        finally:
+            os.close(fd)
+    for path in binaries:
+        owned(path,executable=True)
 
 
 def marker_value(path):
@@ -151,7 +166,7 @@ def main(desktop,repair):
     data=Path(__file__).resolve().parent
     app=data/'app'
     state=data/'state'
-    if repair:
+    if desktop or repair:
         repair_launch_files(data)
     owned(data.parent,True)
     owned(data/'launcher.py')
@@ -203,14 +218,14 @@ if __name__=='__main__':
         del sys.argv[1:]
     try:
         main(desktop,repair)
-    except LaunchError:
-        report('E02',desktop)
+    except LaunchError as exc:
+        report('E07' if exc.args==('E07',) else 'E02',desktop)
     except FileNotFoundError:
         report('E03',desktop)
     except (ValueError,AttributeError):
         report('E04',desktop)
-    except PermissionError:
-        report('E05',desktop)
+    except OSError as exc:
+        report('E05' if exc.errno in (errno.EROFS,errno.EACCES,errno.EPERM) else 'E06',desktop)
     except Exception:
         report('E06',desktop)
     else:

@@ -19,7 +19,7 @@ file(WRITE "${UP_DESKTOP_FILE}" "[Desktop Entry]
 Type=Application
 Name=UP
 Exec=UP
-Icon=UP
+Icon=go-up-symbolic
 Categories=Network;
 Terminal=false
 ")
