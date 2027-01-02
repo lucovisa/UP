@@ -42,6 +42,7 @@ class Updates(unittest.TestCase):
         (folder/'version.txt').write_text(tag)
         (folder/'start.py').write_text('import sys\nsys.exit(0)\n')
         (folder/'bin'/'UP').write_bytes(b'test')
+        (folder/'bin'/'UP').chmod(0o700)
         shutil.copy(SOURCE/'app_update.py',folder/'app_update.py')
 
     def launch(self):

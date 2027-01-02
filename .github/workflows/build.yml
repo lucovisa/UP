@@ -64,6 +64,7 @@ jobs:
             libfontconfig1-dev \
             libfreetype6-dev \
             python3-yaml \
+            libglib2.0-bin \
             desktop-file-utils \
             librsvg2-bin \
             xvfb \
@@ -130,6 +131,7 @@ jobs:
           /usr/bin/python3 -I -B tests/privacy.py
           python3 -I -B tests/test_ip.py
           python3 -I -B tests/test_safety.py
+          /usr/bin/python3 -I -B tests/test_desktop.py
 
       - name: Fetch and validate official Xray
         env:

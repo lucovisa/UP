@@ -6,14 +6,88 @@ from pathlib import Path
 import resource
 import runpy
 import stat
+import signal
+import subprocess
 import sys
 
 
-def owned(path,directory=False):
+class LaunchError(ValueError):
+    pass
+
+
+def report(code,desktop):
+    ru=os.getenv('LC_ALL') or os.getenv('LC_MESSAGES') or os.getenv('LANG','')
+    hints={
+        'E02':('Недостаточно прав или нет разрешения на запуск. В папке UP выполните',
+               'Unsafe permissions or missing execute bit. In the UP folder run'),
+        'E03':('Файлы UP отсутствуют. Распакуйте весь архив заново.',
+               'Missing UP files. Extract the complete release again.'),
+        'E04':('Обнаружена ссылка, неверный владелец или повреждённый файл. Распакуйте UP в новую личную папку.',
+               'Unsafe file, wrong owner or invalid data. Extract UP in a fresh private folder.'),
+        'E05':('Нет доступа к файлам. Проверьте права на запись и запуск на диске.',
+               'Check that this filesystem allows writing and executing files.'),
+        'E06':('Не удалось запустить UP. Для диагностики выполните в папке UP',
+               'UP could not start. For diagnostics run in the UP folder')
+    }
+    message='UP '+code+'  '+hints[code][0 if ru.lower().startswith('ru') else 1]
+    if code in ('E02','E06'):
+        message+='\npython3 -I -B data/launcher.py'+(' --repair' if code=='E02' else '')
+    print(message,file=sys.stderr,flush=True)
+    if not desktop or not (os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY')):
+        return
+    for cmd in (['/usr/bin/kdialog','--title','UP','--error',message],
+                ['/usr/bin/zenity','--error','--no-markup','--title=UP','--text',message],
+                ['/usr/bin/notify-send','UP',message],
+                ['/usr/bin/xmessage','-center',message]):
+        try:
+            if subprocess.run(cmd,timeout=90).returncode==0:
+                return
+        except subprocess.TimeoutExpired:
+            return
+        except OSError:
+            continue
+
+
+def owned(path,directory=False,repair=False,executable=False):
     mode=path.lstat()
     valid=stat.S_ISDIR(mode.st_mode) if directory else stat.S_ISREG(mode.st_mode) and mode.st_nlink==1
-    if not valid or mode.st_uid!=os.geteuid() or mode.st_mode&0o022:
+    if not valid or mode.st_uid!=os.geteuid():
         raise ValueError()
+    if not mode.st_mode&0o022 and (not executable or mode.st_mode&stat.S_IXUSR):
+        return
+    if not repair:
+        raise LaunchError()
+    flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
+    if directory:
+        flags|=os.O_DIRECTORY
+    fd=os.open(path,flags)
+    try:
+        info=os.fstat(fd)
+        if not os.path.samestat(info,mode) or info.st_uid!=os.geteuid():
+            raise ValueError()
+        bits=info.st_mode&0o755
+        if executable:
+            bits|=stat.S_IXUSR
+        os.fchmod(fd,bits)
+    finally:
+        os.close(fd)
+    owned(path,directory,executable=executable)
+
+
+def repair_launch_files(data):
+    root=data.parent
+    if root==Path.home().resolve() or root==Path('/'):
+        raise ValueError()
+    if not (root/'UP.desktop').is_file() or not (data/'app/bin/UP').is_file() or not (data/'bin/xray').is_file():
+        raise FileNotFoundError()
+    for folder in (root,data,data/'bin',data/'app',data/'app/bin'):
+        owned(folder,True,repair=True)
+    for name in ('launcher.py','app/start.py','app/app_update.py','app/version.txt'):
+        owned(data/name,repair=True)
+    for item in (root/'UP.desktop',data/'UP',data/'app/bin/UP',data/'bin/xray'):
+        owned(item,repair=True,executable=True)
+    if os.path.lexists(data/'state'):
+        owned(data/'state',True,repair=True)
 
 
 def marker_value(path):
@@ -71,13 +145,16 @@ def recover_before_import(app,state):
     return backup
 
 
-def main():
+def main(desktop,repair):
     os.umask(0o077)
     resource.setrlimit(resource.RLIMIT_CORE,(0,0))
     data=Path(__file__).resolve().parent
     app=data/'app'
     state=data/'state'
+    if repair:
+        repair_launch_files(data)
     owned(data.parent,True)
+    owned(data/'launcher.py')
     owned(data,True)
     owned(app,True)
     owned(data/'bin',True)
@@ -102,12 +179,40 @@ def main():
                 mark_failed(state)
         fcntl.flock(lock,fcntl.LOCK_SH)
     check_bundle(app)
+    owned(app/'bin/UP',executable=True)
+    args=[sys.executable,'-I','-B',str(app/'start.py'),*sys.argv[1:]]
+    if desktop:
+        child=subprocess.Popen(args,pass_fds=(lock,))
+        os.close(lock)
+        try:
+            status=child.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            return
+        if status not in (0,-signal.SIGTERM,-signal.SIGHUP,-signal.SIGINT):
+            report('E06',True)
+            sys.exit(2)
+        return
     os.set_inheritable(lock,True)
-    os.execv(sys.executable,[sys.executable,'-I','-B',str(app/'start.py'),*sys.argv[1:]])
+    os.execv(sys.executable,args)
 
 
 if __name__=='__main__':
+    desktop=sys.argv[1:]==['--desktop']
+    repair=sys.argv[1:]==['--repair']
+    if desktop or repair:
+        del sys.argv[1:]
     try:
-        main()
-    except (OSError,ValueError,AttributeError):
-        sys.exit(2)
+        main(desktop,repair)
+    except LaunchError:
+        report('E02',desktop)
+    except FileNotFoundError:
+        report('E03',desktop)
+    except (ValueError,AttributeError):
+        report('E04',desktop)
+    except PermissionError:
+        report('E05',desktop)
+    except Exception:
+        report('E06',desktop)
+    else:
+        sys.exit(0)
+    sys.exit(2)
