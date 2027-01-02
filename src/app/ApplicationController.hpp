@@ -5,6 +5,7 @@
 #include <QProcess>
 #endif
 #include <QTimer>
+#include <QUrl>
 #include <QPointer>
 #include <QTcpSocket>
 #include <QSortFilterProxyModel>
@@ -33,6 +34,18 @@ public:
     Q_INVOKABLE bool available(const QString& mode) const;
     Q_INVOKABLE void downloadHelper(const QString& mode);
     Q_INVOKABLE void sortNames(bool enabled){ filtered.sort(enabled?0:-1); }
+    Q_INVOKABLE QVariantMap firstProfile() const {
+        if(suggested<0 || suggested>=model.rowCount())return {};
+        const auto first=model.index(suggested,0);
+        return {{"row",suggested},{"title",first.data(up::ui::ServerListModel::TitleRole)},
+                {"protocol",first.data(up::ui::ServerListModel::TransportHintRole)}};
+    }
+    Q_INVOKABLE QString readQr(const QUrl& file) const;
+    Q_INVOKABLE QString subscriptionHost(const QString& text) const;
+    Q_INVOKABLE QString serverLink(const QVariantMap& fields) const;
+    Q_INVOKABLE void importProfiles(const QString& text,bool jsonOnly);
+    Q_INVOKABLE void exportProfile(int row,int port,bool protectedPort=false);
+    Q_INVOKABLE QString sessionPassword() const { return localPassword; }
     Q_INVOKABLE void fetchSubscription(const QString& url);
     Q_INVOKABLE void startServer(int row,int port,const QString& mode,const QVariantMap& options);
     Q_INVOKABLE void disconnectCore();
@@ -44,6 +57,7 @@ public:
     Q_INVOKABLE void probe(int row,int seconds);
 
 signals:
+    void exported(const QString& name);
     void ipBusyChanged();
     void ipChecked(bool throughProxy,const QString& address);
     void versionRead(const QString& name,const QString& value);
@@ -52,6 +66,7 @@ signals:
     void appUpdateChanged();
     void loaded();
 private:
+    void decodeInput(const QByteArray& data);
     void parseSubscription(const QByteArray& payload);
     void status(const QString& value){ state=value; emit changed(); }
     QString state="idle",updateState,appUpdateState,releaseTag;
@@ -64,7 +79,12 @@ private:
     QTimer clientWatchdog;
     QTimer watchdog;
 #endif
+    QString localPassword;
+    bool protectedSession=false;
     bool ipRunning=false;
+    bool localImport=false;
+    int suggested=-1;
+    subscriptions::SubscriptionDocument feed,local;
     int activePort=0;
     int generation=0;
 };

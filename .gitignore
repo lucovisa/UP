@@ -1,0 +1,12 @@
+/build/
+/build-android/
+/UP/
+/UP.zip
+/UP.apk
+/data/
+/cache/
+**/UP.conf
+**/UP.ini
+**/exports/UP-*.json
+__pycache__/
+*.pyc

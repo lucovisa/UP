@@ -1,5 +1,6 @@
 """Linux mode definitions and process lifetime"""
 import os
+import re
 import select
 import socket
 import subprocess
@@ -11,12 +12,49 @@ from pathlib import Path
 MODES = ('proxy','xray','sing','tun2proxy')
 
 
+def password_bytes(password):
+    if not isinstance(password,str) or not re.fullmatch('[a-f0-9]{32}',password):
+        raise ValueError()
+    return password.encode('ascii')
+
+
+def protect(config,password):
+    password_bytes(password)
+    inbound=config['inbounds'][0]
+    inbound['settings']={'auth':'password','accounts':[{'user':'up','pass':password}],'udp':False}
+
+
+def receive(sock,count):
+    data=b''
+    while len(data)<count:
+        chunk=sock.recv(count-len(data))
+        if not chunk:
+            raise ConnectionError()
+        data+=chunk
+    return data
+
+
+def authenticate(sock,password=None):
+    if password is None:
+        sock.sendall(b'\x05\x01\x00')
+        if receive(sock,2)!=b'\x05\x00':
+            raise ConnectionError()
+        return
+    value=password_bytes(password)
+    sock.sendall(b'\x05\x01\x02')
+    if receive(sock,2)!=b'\x05\x02':
+        raise ConnectionError()
+    sock.sendall(b'\x01\x02up'+bytes([len(value)])+value)
+    if receive(sock,2)!=b'\x01\x00':
+        raise ConnectionError()
+
+
 def configure(config, request):
     mode = request.get('mode','proxy')
     if mode not in MODES:
         raise ValueError()
     outbound=config['outbounds'][0]
-    if request.get('mux') is True:
+    if request.get('mux') is True and outbound['protocol']!='hysteria':
         outbound['mux']=dict(enabled=True,concurrency=8)
     ip=request.get('ip','auto')
     if ip in ('IPv4','IPv6'):
@@ -24,6 +62,12 @@ def configure(config, request):
     local = request.get('localDns') is True
     inbound = config['inbounds'][0]
     inbound['settings']['udp'] = mode != 'proxy' or request.get('udp') is True
+    if request.get('localAuth') is True:
+        if mode!='proxy' or request.get('udp') is True:
+            raise ValueError()
+        protect(config,request.get('sessionPassword'))
+    elif request.get('localAuth',False) is not False or 'sessionPassword' in request:
+        raise ValueError()
     if mode == 'xray':
         config['inbounds'].append(dict(protocol='tun',tag='up-tun',
                                         settings=dict(name='up0',MTU=1500)))
@@ -77,16 +121,15 @@ def spawn(stack,argv,fds=()):
     return child
 
 
-def handshake(child,address,cancellable=False):
+def handshake(child,address,cancellable=False,password=None):
     deadline=time.monotonic()+6
     while time.monotonic()<deadline and child.poll() is None:
         if cancellable and select.select([sys.stdin],[],[],0)[0]:
             return False
         try:
             with socket.create_connection(address,.25) as client:
-                client.sendall(b'\x05\x01\x00')
-                if client.recv(2,socket.MSG_WAITALL)==b'\x05\x00':
-                    return child.poll() is None
+                authenticate(client,password)
+                return child.poll() is None
         except OSError:
             pass
         time.sleep(.05)
@@ -115,7 +158,7 @@ def run(request,core,config,config_file):
     with ExitStack() as stack:
         path,fd = stack.enter_context(config_file(config,core.parent))
         primary = spawn(stack,[core,'run','-c',path],(fd,))
-        if not handshake(primary,address,cancellable=True):
+        if not handshake(primary,address,cancellable=True,password=request.get('sessionPassword')):
             return 4
         bridge = primary
         if mode in ('sing','tun2proxy'):

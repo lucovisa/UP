@@ -17,6 +17,11 @@
 #include <QStyleHints>
 #include <QSysInfo>
 #include <QLocale>
+#if !defined(Q_OS_ANDROID)
+#include <sys/stat.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 
 namespace {
 #if !defined(Q_OS_ANDROID)
@@ -62,14 +67,28 @@ bool setupPortableEnvironment(const QString& baseDir)
     const QString stateDir = QDir(dataRoot).filePath(QStringLiteral("state"));
     const QString tmpDir = QDir(dataRoot).filePath(QStringLiteral("tmp"));
 
-    const QStringList requiredDirs{cacheDir, configDir, storeDir, stateDir, tmpDir};
+    const auto prefDir=QDir(configDir).filePath("UP");
+    const auto homeDir=QDir(dataRoot).filePath("home");
+    const QStringList requiredDirs{dataRoot, cacheDir, configDir, prefDir, storeDir, stateDir, tmpDir,homeDir};
     for (const QString& path : requiredDirs) {
-        if (!QDir().mkpath(path) || !QFileInfo(path).isWritable()) {
+        if (QFileInfo(path).isSymLink() || !QDir().mkpath(path) || !QFileInfo(path).isWritable() ||
+            QFileInfo(path).ownerId()!=geteuid()) {
             qCritical() << "Cannot create writable portable directory:" << path;
             return false;
         }
     }
 
+    for(const auto& name:{"UP.conf","UP.ini"}){
+        const auto path=QDir(prefDir).filePath(name);
+        struct stat st{};
+        if(::lstat(QFile::encodeName(path).constData(),&st)==0){
+            if(!S_ISREG(st.st_mode) || st.st_nlink!=1 || st.st_uid!=geteuid())return false;
+            if(!QFile::setPermissions(path,QFileDevice::ReadOwner|QFileDevice::WriteOwner))return false;
+        }
+    }
+    if(!qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("XAUTHORITY"))
+        qputenv("XAUTHORITY",QFile::encodeName(QDir::home().filePath(".Xauthority")));
+    qputenv("HOME",homeDir.toLocal8Bit());
     qputenv("XDG_CACHE_HOME", cacheDir.toLocal8Bit());
     qputenv("XDG_CONFIG_HOME", configDir.toLocal8Bit());
     qputenv("XDG_DATA_HOME", storeDir.toLocal8Bit());
@@ -100,6 +119,11 @@ bool setupPortableEnvironment(const QString& baseDir)
 int main(int argc, char* argv[])
 {
 #if !defined(Q_OS_ANDROID)
+    ::umask(0077);
+    const struct rlimit zero{0,0};
+    ::setrlimit(RLIMIT_CORE,&zero);
+    qunsetenv("SSLKEYLOGFILE");
+    qunsetenv("QT_SSL_KEYLOG");
     if (!setupPortableEnvironment(resolvePortableBaseDir(argc, argv))) {
         return 2;
     }
@@ -161,7 +185,10 @@ int main(int argc, char* argv[])
     engine.rootContext()->setContextProperty("configFile",QUrl::fromLocalFile(file));
     QFile license(":/LICENSES/Xray-core-MPL-2.0.txt");
     if(!license.open(QIODevice::ReadOnly)) return 4;
-    engine.rootContext()->setContextProperty("upLicense",QString::fromUtf8(license.readAll()));
+    QFile qrLicense(":/third_party/quirc/LICENSE");
+    if(!qrLicense.open(QIODevice::ReadOnly))return 4;
+    engine.rootContext()->setContextProperty("upLicense",QString::fromUtf8(license.readAll())+
+        "\n\nquirc 1.2   /   https://github.com/dlbeer/quirc\n"+QString::fromUtf8(qrLicense.readAll()));
 #ifdef Q_OS_ANDROID
     const auto systemName=QStringLiteral("Android");
 #else

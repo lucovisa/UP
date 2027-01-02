@@ -9,15 +9,79 @@ ROOT = APP.parent if APP.name=='app' else APP
 CORE = ROOT/'bin'/'xray'
 sys.path.insert(0,str(APP))
 import transport
+import fcntl
+import secrets
+import stat
+
+
+def check_executable(binary):
+    parent=binary.parent.lstat()
+    item=binary.lstat()
+    if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid!=os.geteuid() or parent.st_mode&0o022
+        or not stat.S_ISREG(item.st_mode)
+        or item.st_nlink!=1 or item.st_uid!=os.geteuid()
+        or item.st_mode&0o022 or not os.access(binary,os.X_OK)):
+        raise ValueError()
+
+
+@contextmanager
+def file_lock(name,exclusive=True):
+    path=ROOT/'tmp'
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError()
+    flags=os.O_CREAT|os.O_WRONLY|os.O_NOFOLLOW|os.O_NONBLOCK
+    with os.fdopen(os.open(path/name,flags,0o600),'wb') as lock:
+        info=os.fstat(lock.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_uid!=os.geteuid():
+            raise ValueError()
+        operation=fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+        fcntl.flock(lock,operation|fcntl.LOCK_NB)
+        yield
+
+
+def strict_settings(items):
+    def normalized(name):
+        return name.casefold().replace('-','').replace('_','')
+    seen=set()
+    for key,value in items:
+        field=normalized(key)
+        if not field or field in seen:
+            raise ValueError()
+        seen.add(field)
+        if field in ('allowinsecure','insecure','skipcertverify','tlsinsecure') and str(value).lower() not in ('0','false'):
+            raise ValueError()
+        if field.startswith(('pinnedpeer','pinsha','certificate','verifypeer')) or field in ('extra','pin','pincert','disablesystemroot'):
+            raise ValueError()
+
 
 def profile(uri, port):
+    if (not isinstance(uri,str) or len(uri)>16384 or type(port)!=int or
+        any(ord(c)<32 or ord(c)==127 for c in uri)):
+        raise ValueError()
     link = urlsplit(uri)
     proto = link.scheme
-    if proto not in ('vless','trojan','vmess','ss') or not 1024 <= port <= 65535:
+    if proto not in ('vless','trojan','vmess','ss','hy2','hysteria2') or not 1024 <= port <= 65535:
         raise ValueError()
+    if proto in ('hy2','hysteria2'):
+        auth=unquote(link.username or '')
+        params=parse_qsl(link.query.replace('+','%2B'),keep_blank_values=True,max_num_fields=4)
+        strict_settings(params)
+        q=dict(params)
+        if (not link.hostname or not link.port or not auth or link.password is not None or
+            link.path not in ('','/') or len(params)!=len(q) or set(q)-{'sni','insecure','allowInsecure'} or
+            any(q.get(k,'0').lower() not in ('0','false') for k in ('insecure','allowInsecure')) or
+            any(ord(c)<32 for c in auth+q.get('sni','')+link.hostname)):
+            raise ValueError()
+        stream=dict(network='hysteria',security='tls',tlsSettings=dict(serverName=q.get('sni') or link.hostname,alpn=['h3']),
+                    hysteriaSettings=dict(version=2,auth=auth))
+        peer=dict(address=link.hostname,port=link.port,version=2)
+        return dict(log=dict(loglevel='none'),
+                    inbounds=[dict(listen='127.0.0.1',port=port,protocol='socks',settings=dict(auth='noauth',udp=False))],
+                    outbounds=[dict(protocol='hysteria',settings=peer,streamSettings=stream)])
     if proto == 'ss':
         password=unquote(link.password or '')
         if (link.query or not link.hostname or not link.port or not password or
+            any(ord(c)<32 for c in password+link.hostname) or
             link.username not in ('aes-128-gcm','aes-256-gcm','chacha20-ietf-poly1305')):
             raise ValueError()
         peer=dict(address=link.hostname,port=link.port,method=link.username,password=password)
@@ -25,10 +89,12 @@ def profile(uri, port):
                     inbounds=[dict(listen='127.0.0.1',port=port,protocol='socks',settings=dict(auth='noauth',udp=False))],
                     outbounds=[dict(protocol='shadowsocks',settings=dict(servers=[peer]),streamSettings=dict(network='tcp'))])
     if proto == 'vmess':
-        data = json.loads(base64.urlsafe_b64decode(uri.split('://',1)[1].split('#')[0]+'==='))
-        if any(key.lower() in ('allowinsecure','insecure','skip-cert-verify') and
-               str(value).lower() not in ('0','false') for key,value in data.items()):
+        encoded=uri.split('://',1)[1].split('#')[0].encode("ascii")
+        raw=base64.b64decode(encoded+b'='*(-len(encoded)%4),altchars=b'-_',validate=True)
+        data = json.loads(raw)
+        if not isinstance(data,dict):
             raise ValueError()
+        strict_settings(data.items())
         host, remote, secret = data['add'], int(data['port']), data['id']
         q = dict(type=data.get('net') or 'tcp',security=data.get('tls'),sni=data.get('sni'),
                  host=data.get('host'),path=data.get('path'),fp=data.get('fp'))
@@ -36,12 +102,10 @@ def profile(uri, port):
         host, remote, secret = link.hostname, link.port, unquote(link.username or '')
         if link.password is not None:
             raise ValueError()
-        items=parse_qsl(link.query.replace('+','%2B'),max_num_fields=64)
-        q = dict(items)
-        if any((key.lower() in ('allowinsecure','insecure','skip-cert-verify') and value.lower() not in ('0','false'))
-               or key.lower()=='extra' or key.lower().startswith('pinsha') for key,value in items):
-            raise ValueError()
-        if len(items)!=len(q) or q.get('encryption','none')!='none':
+        items=parse_qsl(link.query.replace('+','%2B'),keep_blank_values=True,max_num_fields=64,errors='strict')
+        strict_settings(items)
+        q = {k:v for k,v in items if v}
+        if q.get('encryption','none')!='none':
             raise ValueError()
     if not secret or not host or not remote or not 1 <= remote <= 65535:
         raise ValueError()
@@ -83,6 +147,9 @@ def profile(uri, port):
 def formats(config):
     outbound = config['outbounds'][0]
     settings = outbound['settings']
+    if outbound['protocol']=='hysteria':
+        yield config
+        return
     if 'servers' in settings:
         peer = settings['servers'][0].copy()
     else:
@@ -96,8 +163,14 @@ def config_file(config,directory):
     # Keep credentials in memory
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         path = Path(tmp)/'config.json'
-        with os.fdopen(os.memfd_create('up-config'),'w+b') as data:
+        with os.fdopen(os.memfd_create('up-config',os.MFD_CLOEXEC|os.MFD_ALLOW_SEALING),'w+b') as data:
             data.write(json.dumps(config).encode())
+            data.flush()
+            # Linux fcntl constants are missing in some Python builds
+            add_seals=getattr(fcntl,'F_ADD_SEALS',1033)
+            seals=(getattr(fcntl,'F_SEAL_WRITE',8)|getattr(fcntl,'F_SEAL_GROW',4)|
+                   getattr(fcntl,'F_SEAL_SHRINK',2)|getattr(fcntl,'F_SEAL_SEAL',1))
+            fcntl.fcntl(data.fileno(),add_seals,seals)
             data.seek(0)
             path.symlink_to('/proc/self/fd/'+str(data.fileno()))
             yield path,data.fileno()
@@ -120,9 +193,48 @@ def checked_config(binary,config,diagnose=False):
                 failure = error
     raise failure
 
+def export_profile(request):
+    config=profile(request['uri'],request['port'])
+    if request.get('localAuth') is True:
+        transport.protect(config,secrets.token_hex(16))
+    with core_lock(False):
+        check_executable(CORE)
+        verified=checked_config(CORE,config)
+    folder=ROOT/'exports'
+    if folder.is_symlink():
+        raise ValueError()
+    folder.mkdir(mode=0o700,exist_ok=True)
+    directory=os.open(folder,os.O_DIRECTORY|os.O_NOFOLLOW|os.O_RDONLY)
+    try:
+        if os.fstat(directory).st_uid!=os.geteuid():
+            raise ValueError()
+        os.fchmod(directory,0o700)
+        content=json.dumps(verified,ensure_ascii=False,indent=2).encode()+b'\n'
+        name='UP-'+secrets.token_hex(8)+'.json'
+        fd=os.open(name,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600,dir_fd=directory)
+        try:
+            with os.fdopen(fd,'wb') as out:
+                os.fchmod(out.fileno(),0o600)
+                out.write(content)
+                out.flush()
+                os.fsync(out.fileno())
+                if os.fstat(out.fileno()).st_mode&0o077:
+                    raise ValueError()
+        except BaseException:
+            os.unlink(name,dir_fd=directory)
+            raise
+        return name
+    finally:
+        os.close(directory)
+
+
 def serve(request):
     config = transport.configure(profile(request['uri'],request['port']), request)
     with core_lock(False):
+        check_executable(CORE)
+        if request.get('mode') in ('sing','tun2proxy'):
+            name='sing-box' if request['mode']=='sing' else 'tun2proxy-bin'
+            check_executable(CORE.with_name(name))
         verified=checked_config(CORE,config)
         return transport.run(request,CORE,verified,config_file)
 
@@ -156,17 +268,18 @@ def download(url,limit):
 def latest():
     release = json.loads(download(API,2*1024*1024))
     tag = release['tag_name']
-    if release['draft'] or release['prerelease'] or not re.fullmatch(r'v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}',tag):
+    if release['draft'] is not False or release['prerelease'] is not False or not re.fullmatch(r'v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}',tag):
         raise ValueError()
     asset, = [a for a in release['assets'] if a['name']==ASSET]
     url = f'https://github.com/XTLS/Xray-core/releases/download/{tag}/{ASSET}'
     if asset['browser_download_url']!=url or asset['state']!='uploaded':
         raise ValueError()
-    if not 0 < asset['size'] <= MAX_SIZE or not re.fullmatch(r'sha256:[a-f0-9]{64}',asset['digest'] or ''):
+    if type(asset['size'])!=int or not 0 < asset['size'] <= MAX_SIZE or not re.fullmatch(r'sha256:[a-f0-9]{64}',asset['digest'] or ''):
         raise ValueError()
     return tuple(map(int,tag[1:].split('.'))),asset
 
 def version(binary):
+    check_executable(binary)
     out = subprocess.check_output([binary,'version'],timeout=8,stderr=subprocess.DEVNULL)
     return tuple(map(int,re.match(rb'Xray ([0-9]+)\.([0-9]+)\.([0-9]+)\s',out).groups()))
 
@@ -176,9 +289,12 @@ def unpack(asset,candidate,license_path=None):
     if len(blob)!=asset['size'] or 'sha256:'+hashlib.sha256(blob).hexdigest()!=asset['digest']:
         raise ValueError()
     with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        if len(archive.infolist())>512:
+            raise ValueError()
         def entry(name,limit):
             member, = [item for item in archive.infolist() if item.filename in (name,'./'+name)]
-            if not 0 < member.file_size <= limit or member.flag_bits & 1:
+            if (not 0 < member.file_size <= limit or member.flag_bits & 1 or
+                member.filename!=member.orig_filename or stat.S_IFMT(member.external_attr>>16) not in (0,stat.S_IFREG)):
                 raise ValueError()
             return archive.read(member)
         binary = entry('xray',MAX_SIZE)
@@ -186,8 +302,11 @@ def unpack(asset,candidate,license_path=None):
             raise ValueError()
         if license_path:
             license_path.write_bytes(entry('LICENSE',1024*1024))
-        candidate.write_bytes(binary)
-        candidate.chmod(0o755)
+        with candidate.open('xb') as out:
+            out.write(binary)
+            out.flush()
+            os.fsync(out.fileno())
+        candidate.chmod(0o700)
 
 def validate(candidate,wanted):
     if version(candidate)!=wanted:
@@ -199,19 +318,12 @@ def validate(candidate,wanted):
     config=checked_config(candidate,example,diagnose=True)
     transport.check_startup(candidate,config,config_file)
 
-@contextmanager
 def core_lock(exclusive):
-    import fcntl
-    with (ROOT/'tmp'/'core.lock').open('a') as lock:
-        operation=fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
-        fcntl.flock(lock, operation|fcntl.LOCK_NB)
-        yield
+    return file_lock('core.lock',exclusive)
 
 
 def update(install):
-    import fcntl
-    with (ROOT/'tmp'/'update.lock').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    with file_lock('update.lock'):
         wanted,asset = latest()
         if wanted <= version(CORE):
             return 'current'
@@ -228,6 +340,12 @@ def update(install):
 if __name__=='__main__':
     os.umask(0o077)
     try:
+        if sys.argv[1]=='export':
+            message=sys.stdin.buffer.read(131073)
+            if len(message)>131072:
+                sys.exit(3)
+            print(export_profile(json.loads(message)))
+            sys.exit(0)
         if sys.argv[1]=='serve':
             message=sys.stdin.buffer.readline(131073)
             if len(message)>131072:
@@ -235,7 +353,8 @@ if __name__=='__main__':
             sys.exit(serve(json.loads(message)))
         if sys.argv[1] in ('sing','tun2proxy'):
             import helpers
-            print(helpers.install(sys.argv[1],ROOT,download))
+            with file_lock('update.lock'),core_lock(True):
+                print(helpers.install(sys.argv[1],ROOT,download))
             sys.exit(0)
         if sys.argv[1] not in ('install','check'):
             sys.exit(2)

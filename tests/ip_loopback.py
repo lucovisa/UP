@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 from pathlib import Path
 import socket
+import secrets
 import ssl
 import subprocess
 import sys
@@ -15,7 +16,7 @@ import ip_check
 import transport
 
 
-def main(binary):
+def main(binary,protected):
     with ExitStack() as stack:
         tmp=Path(stack.enter_context(tempfile.TemporaryDirectory()))
         cert=tmp/'cert.pem'
@@ -37,10 +38,19 @@ def main(binary):
         config=dict(log=dict(loglevel='none'),
                     inbounds=[dict(listen='127.0.0.1',port=port,protocol='socks',settings=dict(auth='noauth'))],
                     outbounds=[dict(protocol='freedom',settings=dict(redirect=destination))])
+        password=secrets.token_hex(16) if protected else None
+        if password:
+            transport.protect(config,password)
         path,fd=stack.enter_context(engine.config_file(config,tmp))
         proc=transport.spawn(stack,[binary,'run','-c',path],(fd,))
-        if not transport.handshake(proc,('127.0.0.1',port)):
+        if not transport.handshake(proc,('127.0.0.1',port),password=password):
             raise RuntimeError('No local listener')
+
+        if protected:
+            with socket.create_connection(('127.0.0.1',port),timeout=2) as guest:
+                guest.sendall(b'\x05\x01\x00')
+                if transport.receive(guest,2)!=b'\x05\xff':
+                    raise RuntimeError('Anonymous method was not rejected')
 
         def respond():
             with listener.accept()[0] as raw:
@@ -59,13 +69,14 @@ def main(binary):
         worker=threading.Thread(target=respond,daemon=True)
         worker.start()
         with patch.object(ip_check,'HOST','localhost'),patch.object(ssl,'create_default_context',return_value=client):
-            if ip_check.check(port)!='8.8.8.8':
+            if ip_check.check(port,password)!='8.8.8.8':
                 raise ValueError()
         worker.join(timeout=5)
         if worker.is_alive():
             raise TimeoutError()
-    print('Local TLS address check via Xray passed')
+    print('Local TLS address check via Xray passed', 'protected' if protected else 'standard')
 
 
 if __name__=='__main__':
-    main(Path(sys.argv[1]).resolve())
+    for protected in (False,True):
+        main(Path(sys.argv[1]).resolve(),protected)

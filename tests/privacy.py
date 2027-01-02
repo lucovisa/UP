@@ -22,7 +22,7 @@ class Privacy(unittest.TestCase):
         result=json.loads(clash.convert(payload))
         self.assertEqual(list(result),['proxies'])
         self.assertEqual(result['proxies'][0]['password'],'001')
-        for bad in (b'proxies: [&x 1, *x]', b'proxies: [!!str hello]', b'proxies: '+b'['*24+b']'*24):
+        for bad in (b'proxies: [{server: a, server: b}]', b'proxies: [&x 1, *x]', b'proxies: [!!str hello]', b'proxies: '+b'['*24+b']'*24):
             with self.assertRaises(ValueError):
                 clash.convert(bad)
 

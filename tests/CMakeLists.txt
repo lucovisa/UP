@@ -15,3 +15,13 @@ set_target_properties(test_subscriptions PROPERTIES AUTOMOC OFF)
 target_link_libraries(test_subscriptions PRIVATE up_core)
 add_test(NAME test_subscriptions COMMAND test_subscriptions)
 
+
+add_executable(test_import test_import.cpp
+    ../src/app/ApplicationController.cpp
+    ../src/app/ApplicationController.hpp
+    ../src/app/ProfileIO.cpp
+    ../src/ui/ServerListModel.cpp
+    ../src/ui/ServerListModel.hpp
+)
+target_link_libraries(test_import PRIVATE up_core up_qr Qt6::Gui)
+add_test(NAME test_import COMMAND test_import)

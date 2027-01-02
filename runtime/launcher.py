@@ -1,6 +1,9 @@
-import os,sys
+import os,sys,resource
 from pathlib import Path
 os.umask(0o077)
+resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+for key in ('SSLKEYLOGFILE','QT_SSL_KEYLOG','QML_IMPORT_TRACE','QML_XHR_DUMP'):
+    os.environ.pop(key,None)
 app=Path(__file__).resolve().parent
 data=app.parent if app.name=="app" else app
 root=data.parent
@@ -13,6 +16,8 @@ for d in [cache,data/'config',data/'store',data/'state',data/'tmp',data/'home']:
     if d.is_symlink() or d.resolve().parent not in (root,data):
         sys.exit(2)
     d.mkdir(exist_ok=True)
+    if d.stat().st_uid!=os.geteuid():
+        sys.exit(2)
     d.chmod(0o700)
 config=data/'config'/'UP'
 if config.is_symlink():

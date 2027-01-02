@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 project(
     UP
     DESCRIPTION "Кроссплатформенный прокси клиент UP на базе Qt 6"
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 include(cmake/Version.cmake)
@@ -19,6 +19,11 @@ option(UP_ENABLE_STRICT_PRIVACY "Отключение любой телемет�
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerWarnings)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-fstack-protector-strong)
+    add_link_options("LINKER:-z,relro" "LINKER:-z,now" "LINKER:-z,noexecstack")
+endif()
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS
     Core
@@ -36,13 +41,25 @@ set(UP_CORE_SOURCES
     src/core/Sha256Verifier.cpp
     src/subscriptions/SchemaV3Document.hpp
     src/subscriptions/SchemaV3Document.cpp
+    src/subscriptions/ProfilePolicy.hpp
     src/subscriptions/SubscriptionParser.hpp
     src/subscriptions/SubscriptionParser.cpp
+    src/subscriptions/Amnezia.cpp
+    src/subscriptions/Amnezia.hpp
 )
 
+add_library(up_qr STATIC
+    third_party/quirc/decode.c
+    third_party/quirc/identify.c
+    third_party/quirc/quirc.c
+    third_party/quirc/version_db.c
+)
+target_include_directories(up_qr PUBLIC third_party/quirc)
+set_target_properties(up_qr PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(up_core STATIC ${UP_CORE_SOURCES})
 target_include_directories(up_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(up_core PUBLIC
+    z
     Qt6::Core
     Qt6::Network
     Qt6::Concurrent
@@ -63,6 +80,7 @@ endif()
 set(UP_UI_SOURCES
     src/app/ApplicationController.hpp
     src/app/ApplicationController.cpp
+    src/app/ProfileIO.cpp
     src/ui/ServerListModel.hpp
     src/ui/ServerListModel.cpp
 )
@@ -105,6 +123,7 @@ qt_add_qml_module(UP
     NO_RESOURCE_TARGET_PATH
 )
 
+include(Brand)
 if(ANDROID)
     find_program(RSVG_CONVERT_EXECUTABLE NAMES rsvg-convert REQUIRED NO_CMAKE_FIND_ROOT_PATH)
     set(ANDROID_PACKAGE "${CMAKE_CURRENT_BINARY_DIR}/android-package")
@@ -116,7 +135,7 @@ if(ANDROID)
         file(MAKE_DIRECTORY "${folder}")
         set(UP_ICON_FILE "${folder}/ic_launcher.png")
         execute_process(COMMAND "${RSVG_CONVERT_EXECUTABLE}" -w "${size}" -h "${size}"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/assets/up.svg" -o "${UP_ICON_FILE}"
+                        "${UP_SOURCE_LOGO}" -o "${UP_ICON_FILE}"
                         COMMAND_ERROR_IS_FATAL ANY)
     endforeach()
 else()
@@ -126,8 +145,8 @@ else()
         OUTPUT "${UP_ICON_FILE}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/generated"
         COMMAND "${RSVG_CONVERT_EXECUTABLE}" -w 256 -h 256
-                "${CMAKE_CURRENT_SOURCE_DIR}/assets/up.svg" -o "${UP_ICON_FILE}"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/up.svg"
+                "${UP_SOURCE_LOGO}" -o "${UP_ICON_FILE}"
+        DEPENDS "${UP_SOURCE_LOGO}"
         VERBATIM
     )
 endif()
@@ -139,7 +158,7 @@ qt_add_resources(UP up_assets
 
 set_source_files_properties("${CMAKE_BINARY_DIR}/version.txt" PROPERTIES QT_RESOURCE_ALIAS "version.txt")
 qt_add_resources(UP release_version PREFIX "/" FILES "${CMAKE_BINARY_DIR}/version.txt")
-qt_add_resources(UP notices PREFIX "/" FILES LICENSES/Xray-core-MPL-2.0.txt)
+qt_add_resources(UP notices PREFIX "/" FILES LICENSES/Xray-core-MPL-2.0.txt third_party/quirc/LICENSE)
 
 qt_add_resources(UP languages PREFIX "/" FILES
     languages/en.json languages/ru.json languages/de.json languages/fr.json languages/es.json
@@ -147,6 +166,7 @@ qt_add_resources(UP languages PREFIX "/" FILES
 
 target_link_libraries(UP PRIVATE
     up_core
+    up_qr
     Qt6::Core
     Qt6::Gui
     Qt6::Qml

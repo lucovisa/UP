@@ -6,6 +6,10 @@ ScrollView {
     id:page
     required property var app
     property string category:"root"
+    property bool showingPassword:false
+    readonly property bool allowReveal:enabled && visible && category==="inbound" && app.active && app.opts.localAuth
+    onAllowRevealChanged:if(!allowReveal)showingPassword=false
+    Timer {interval:30000;running:page.showingPassword;onTriggered:page.showingPassword=false}
     readonly property var codes:["auto"].concat(Object.keys(app.catalogs))
     readonly property var themes:["auto","light","dark"]
     contentWidth:availableWidth
@@ -43,6 +47,11 @@ ScrollView {
                 NavIcon {shape:"back";anchors.centerIn:parent;pen:page.app.ink}
             }
             Word {text:page.app.t(page.category==="root"?"settings":page.category);Layout.fillWidth:true;font.pixelSize:23;wrapMode:Text.Wrap}
+        }
+        Note {
+            visible:page.app.opts.manualNetwork && ["subscription","diagnostics","appUpdates","updates"].includes(page.category)
+            text:page.app.t("manualNote")
+            Layout.bottomMargin:12
         }
         ColumnLayout {
             visible:page.category==="root"
@@ -82,7 +91,7 @@ ScrollView {
             RowOption {label:app.t("appUpdates");onInvoked:page.category="appUpdates"}
             RowOption {visible:!app.mobile;label:app.t("updates");onInvoked:page.category="updates"}
             RowOption {label:app.t("subscription");onInvoked:page.category="subscription"}
-            RowOption {label:app.t("ipCheck");onInvoked:app.openIp()}
+            RowOption {label:app.t("audit");onInvoked:page.category="audit"}
             RowOption {label:app.t("ping");onInvoked:page.category="diagnostics"}
             Section {text:page.app.t("other")}
             RowOption {label:app.t("logs");onInvoked:app.tab=4}
@@ -126,14 +135,52 @@ ScrollView {
             visible:["applications","inbound","schemes","faq"].includes(page.category)
             Layout.fillWidth:true
             spacing:0
-            Section {text:page.app.t("inbound")}
+            Item {implicitHeight:12;visible:page.category==="inbound"}
+            Section {text:page.app.t("inbound");visible:page.category!=="inbound"}
             RowOption {label:"SOCKS5";kind:"text";value:"127.0.0.1:"+app.opts.port}
             RowOption {visible:page.category==="inbound";key:"port";label:app.t("port");kind:"number";low:1024;enabled:!app.locked}
-            Toggle {visible:page.category==="inbound"&&!app.mobile;key:"udp";enabled:!app.locked}
+            Toggle {visible:page.category==="inbound"&&!app.mobile;key:"udp";enabled:!app.locked && (!app.opts.localAuth || app.opts.udp)}
+            Toggle {
+                visible:page.category==="inbound"
+                key:"localAuth"
+                enabled:!app.locked && !app.exporting && (app.opts.localAuth || (app.mode==="proxy" && !app.opts.udp))
+            }
+            Note {
+                visible:page.category==="inbound" && (page.app.mode!=="proxy" || page.app.opts.udp)
+                text:page.app.t("authConflict")
+            }
+            Note {
+                visible:page.category==="inbound" && !page.app.opts.localAuth && page.app.mode==="proxy" && !page.app.opts.udp
+                text:page.app.t("openPort")
+            }
+            ColumnLayout {
+                visible:page.category==="inbound" && page.app.opts.localAuth
+                Layout.fillWidth:true
+                spacing:0
+                RowOption {label:app.t("username");kind:"text";value:"up"}
+                RowOption {
+                    label:app.t(page.showingPassword?"hidePassword":"showPassword")
+                    onInvoked:page.showingPassword=page.allowReveal && !page.showingPassword
+                }
+                TextField {
+                    visible:page.showingPassword && page.allowReveal
+                    Layout.fillWidth:true
+                    Layout.minimumWidth:0
+                    readOnly:true
+                    selectByMouse:true
+                    inputMethodHints:Qt.ImhSensitiveData|Qt.ImhNoPredictiveText
+                    color:page.app.ink
+                    text:visible?page.app.api.sessionPassword():""
+                    padding:12
+                    font.family:"monospace"
+                    background:Rectangle {color:page.app.layer}
+                }
+                Note {text:page.app.t("authNote")}
+            }
             Note {visible:page.category==="faq";text:page.app.t("scope")}
             Note {visible:page.category==="faq";text:page.app.t("privacy")}
             Section {visible:page.category==="faq"||page.category==="schemes";text:page.app.t("schemes")}
-            Note {visible:page.category==="faq"||page.category==="schemes";text:"VLESS   ·   Trojan   ·   VMess   ·   Shadowsocks\nTCP   ·   WS   ·   gRPC   ·   XHTTP\nTLS   ·   Reality   ·   AEAD\nHTTPS   ·   Base64   ·   JSON"+(page.app.mobile?"":"   ·   Clash YAML")}
+            Note {visible:page.category==="faq"||page.category==="schemes";text:"VLESS   ·   Trojan   ·   VMess   ·   Shadowsocks   ·   Hysteria 2\nTCP   ·   WS   ·   gRPC   ·   XHTTP   ·   QUIC\nTLS   ·   Reality   ·   AEAD\nHTTPS   ·   Base64   ·   JSON   ·   QR\nvpn://   (Xray, Shadowsocks)"+(page.app.mobile?"":"   ·   Clash YAML")}
             Note {visible:page.category==="faq";text:["hint","storageNote","refreshNote","tunNote","dnsHint","probeHint","auditNote","counterHint"].map(k=>page.app.t(k)).join("\n\n")}
         }
         ColumnLayout {
@@ -141,10 +188,39 @@ ScrollView {
             spacing:0
             Layout.fillWidth:true
             Section {text:page.app.name||(!page.app.opts.hideHost && (page.app.activeUrl.split("/")[2]||"").split(/[?#]/)[0])||page.app.t("subscription")}
-            RowOption {label:app.t(app.activeUrl?"edit":"add");enabled:!app.locked;onInvoked:app.openLink()}
-            Toggle {key:"onLaunch";enabled:!!app.prefs.subscriptionUrl}
+            RowOption {label:app.t(app.activeUrl?"edit":"add");enabled:!app.locked;onInvoked:app.openLink(!!app.activeUrl)}
+            Toggle {key:"onLaunch";enabled:!app.opts.manualNetwork && !!app.prefs.subscriptionUrl}
             RowOption {label:app.t("hours");kind:"number";key:"hours";high:8760}
             RowOption {label:app.t("clear");warning:true;enabled:(app.hasNodes||!!app.activeUrl)&&!app.locked;onInvoked:app.forget()}
+        }
+        ColumnLayout {
+            visible:page.category==="audit"
+            spacing:0
+            Layout.fillWidth:true
+            Section {text:page.app.t("connection")}
+            Toggle {key:"manualNetwork";enabled:!app.locked && !app.updating && !app.checkingApp}
+            Note {visible:page.app.opts.manualNetwork;text:page.app.t("manualNote");Layout.bottomMargin:12}
+            RowOption {label:app.t("inbound");onInvoked:page.category="inbound"}
+            Section {text:page.app.t("address")}
+            RowOption {
+                kind:"select"
+                label:app.t("ipPolicy")
+                enabled:!app.locked && !app.opts.manualNetwork
+                choices:app.ipModes
+                index:app.effectivePolicy
+                onPicked:function(i){
+                    if(i===2 && app.opts.ipPolicy!==2){
+                        policyConfirm.open()
+                        return
+                    }
+                    app.setOption("ipPolicy",i)
+                }
+            }
+            Note {visible:page.app.effectivePolicy!==0;text:page.app.t(page.app.opts.ipPolicy===2?"ipConsent":"ipConsentProxy")}
+            Section {text:page.app.t("logs")}
+            RowOption {label:app.t("audit");onInvoked:app.openPrivacy()}
+            RowOption {label:app.t("clearLog");enabled:!app.api.ipBusy && app.events.length>0;onInvoked:app.clearLog()}
+            Note {text:page.app.t("auditNote")}
         }
         ColumnLayout {
             visible:page.category==="diagnostics"
@@ -152,9 +228,9 @@ ScrollView {
             Layout.fillWidth:true
             Section {text:"TCP"}
             Toggle {key:"showLatency"}
-            Toggle {key:"autoProbe";enabled:app.opts.showLatency&&!app.locked}
+            Toggle {key:"autoProbe";enabled:!app.opts.manualNetwork&&app.opts.showLatency&&!app.locked}
             RowOption {label:app.t("timeout");kind:"number";key:"timeout";low:1;high:15}
-            RowOption {label:app.t("probe")+"    "+app.ms(app.latency);enabled:app.selected>=0&&!app.locked;onInvoked:app.measure()}
+            RowOption {label:app.t("probe")+"    "+app.ms(app.latency);enabled:app.tcpProbe&&app.selected>=0&&!app.locked;onInvoked:app.measure()}
         }
         ColumnLayout {
             visible:page.category==="appUpdates"
@@ -194,6 +270,24 @@ ScrollView {
             Toggle {key:"notify"}
             RowOption {label:app.t(app.api.updateState==="available"?"apply":"check");enabled:!app.updating&&!app.locked;onInvoked:app.api.checkCore(app.api.updateState==="available")}
             Note {visible:!!page.app.api.updateState;text:page.app.t(page.app.api.updateState)}
+        }
+    }
+    Popup {
+        id:policyConfirm
+        modal:true
+        focus:true
+        anchors.centerIn:Overlay.overlay
+        padding:18
+        width:Math.min(450,page.app.width-24)
+        background:Rectangle {radius:6;color:page.app.rowBg;border.color:page.app.edge}
+        contentItem:ColumnLayout {
+            spacing:16
+            Word {text:page.app.t("ipConsent");Layout.fillWidth:true;wrapMode:Text.Wrap}
+            RowLayout {
+                Layout.alignment:Qt.AlignRight
+                UpButton {app:page.app;text:app.t("close");onClicked:policyConfirm.close()}
+                UpButton {app:page.app;text:app.t("enable");primary:true;onClicked:{app.setOption("ipPolicy",2);policyConfirm.close()}}
+            }
         }
     }
     Popup {

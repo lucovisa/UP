@@ -100,7 +100,7 @@ class Modes(unittest.TestCase):
                     f.writestr('../escaped',b'no')
             raw=output.getvalue()
             url=f'https://github.com/{repo}/releases/download/v1.2.3/{filename}'
-            asset=dict(browser_download_url=url,size=len(raw),name=filename,digest='sha256:'+hashlib.sha256(raw).hexdigest())
+            asset=dict(browser_download_url=url,state='uploaded',size=len(raw),name=filename,digest='sha256:'+hashlib.sha256(raw).hexdigest())
             release=dict(assets=[asset],draft=False,prerelease=False,tag_name='v1.2.3')
             def fetch(address,limit):
                 if address==url:return raw

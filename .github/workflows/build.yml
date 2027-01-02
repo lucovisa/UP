@@ -25,6 +25,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Python 3.12 for aqtinstall
         uses: actions/setup-python@v5
@@ -40,6 +42,8 @@ jobs:
             ninja-build \
             pkg-config \
             file \
+            qrencode \
+            zlib1g-dev \
             libssl-dev \
             libgl1-mesa-dev \
             libxkbcommon-dev \
@@ -115,20 +119,29 @@ jobs:
           export LANG="C.UTF-8"
           export LC_ALL="C.UTF-8"
           xvfb-run -a -s "-screen 0 1280x720x24" ctest --test-dir build --output-on-failure
+          qrencode -s 7 -o build/fixture.png 'trojan://demo@example.org:443#Test'
+          build/bin/test_import "${PWD}/build/fixture.png"
+          python3 -I -B tests/test_https.py build/bin/test_import
 
-      - name: Fetch and test official Xray
-        env:
-          UP_BUILD_TOKEN: ${{ github.token }}
+      - name: Validate runtime
         run: |
           python3 -I -B tests/test_modes.py
           python3 -I -B tests/test_app_update.py
           /usr/bin/python3 -I -B tests/privacy.py
           python3 -I -B tests/test_ip.py
-          python3 -I -B tests/bootstrap.py
-          unset UP_BUILD_TOKEN
+          python3 -I -B tests/test_safety.py
+
+      - name: Fetch and validate official Xray
+        env:
+          UP_BUILD_TOKEN: ${{ github.token }}
+        run: python3 -I -B tests/bootstrap.py
+
+      - name: Check profiles and local traffic
+        run: |
           python3 -I -B tests/runtime_test.py build/xray
           python3 -I -B tests/loopback.py build/xray
           python3 -I -B tests/ip_loopback.py build/xray
+          python3 -I -B tests/test_profiles.py build/xray
 
       - name: Pack portable ZIP
         shell: bash
@@ -170,6 +183,7 @@ jobs:
           fi
           if [ -d mods ]; then
             cp -a mods/. UP/data/mods/
+            find UP/data/mods -maxdepth 1 ! -type d -iname 'readme*' -delete
           fi
 
           for plugin_dir in \
@@ -224,7 +238,7 @@ jobs:
 
           rm -f qml-imports.json
 
-          for fallback_qml in QtQuick/Controls/Basic QtQml/Models QtQml/WorkerScript; do
+          for fallback_qml in QtQuick/Dialogs Qt/labs/folderlistmodel QtQuick/Controls/Basic QtQml/Models QtQml/WorkerScript; do
             if [ -d "${QT_ROOT}/qml/${fallback_qml}" ] && [ ! -d "UP/data/qml/${fallback_qml}" ]; then
               mkdir -p "UP/data/qml/$(dirname "${fallback_qml}")"
               cp -rL "${QT_ROOT}/qml/${fallback_qml}" "UP/data/qml/${fallback_qml}"
@@ -232,8 +246,9 @@ jobs:
           done
 
           test -d UP/data/qml/QtQuick
+          test -d UP/data/qml/QtQuick/Dialogs
           cd UP/data/qml
-          rm -rf QtQuick/Controls/{Fusion,Imagine,Material,Universal,FluentWinUI3,Windows,macOS,iOS} QtQuick/Dialogs QtQuick/VirtualKeyboard QtQuick/Particles QtQuick/LocalStorage
+          rm -rf QtQuick/Controls/{Fusion,Imagine,Material,Universal,FluentWinUI3,Windows,macOS,iOS} QtQuick/VirtualKeyboard QtQuick/Particles QtQuick/LocalStorage
           cd ../../..
 
 
@@ -336,7 +351,9 @@ jobs:
           else
             test "$(cat build/version.txt)" = '&&'
           fi
-          test -z "$(find UP -xtype l)"
+          test -z "$(find UP -type l -print -quit)"
+          chmod -R go-w UP
+          chmod 700 UP UP/data
           zip -q -9 -r UP.zip UP
           du -h UP.zip
 
@@ -344,6 +361,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test -z "$(find UP -perm /022 -print -quit)"
           test -x UP/data/app/bin/UP
           test -x UP/data/UP
           test -f UP/data/app/bin/UP
@@ -355,6 +373,7 @@ jobs:
           test -f UP/data/languages/en.json
           test -f UP/data/languages/ru.json
           test -d UP/data/mods
+          test -z "$(find UP/data/mods -maxdepth 1 ! -type d -iname 'readme*' -print -quit)"
           test -f UP/UP.desktop
           if find UP -type f -iname '*.svg' -print -quit | grep -q .; then
             echo "Standalone SVG must not be shipped"
@@ -471,6 +490,10 @@ jobs:
           desktop-file-validate "${APP_DIR}/UP.desktop"
           grep -q '^theme=auto' "${APP_DIR}/data/config/UP/UP.conf"
           grep -q '^language=auto' "${APP_DIR}/data/config/UP/UP.conf"
+          test "$(stat -c '%a' "${APP_DIR}/data/config/UP/UP.conf")" = 600
+          test "$(stat -c '%a' "${APP_DIR}/data/config/UP")" = 700
+          test ! -f "${APP_DIR}/data/tmp/update.lock"
+          test ! -f "${APP_DIR}/data/state/up.lock"
           test -d "${APP_DIR}/data/config"
           test -d "${APP_DIR}/data/store"
           test -d "${APP_DIR}/data/state"
@@ -489,6 +512,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Java 17
         uses: actions/setup-java@v4

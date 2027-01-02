@@ -1,3 +1,4 @@
+"""Exercise the release binary without contacting an external proxy"""
 import secrets
 import socket
 import struct

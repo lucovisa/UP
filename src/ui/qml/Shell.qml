@@ -47,6 +47,8 @@ ApplicationWindow {
         property string mode:"proxy"
         property bool localDns:false
         property bool udp:false
+        property bool localAuth:false
+        property bool manualNetwork:false
         property bool mux:false
         property int ip:0
         property bool motion:true
@@ -58,6 +60,7 @@ ApplicationWindow {
         property bool onLaunch:false
         property int hours:0
         property bool showLatency:true
+        property int ipPolicy:1
         property bool autoProbe:false
         property int timeout:4
     }
@@ -87,6 +90,8 @@ ApplicationWindow {
     palette.placeholderText:sub
     palette.highlight:"#6558db"
     palette.highlightedText:"#f5f8f6"
+    readonly property int effectivePolicy:options.manualNetwork?0:options.ipPolicy
+    readonly property bool authConflict:options.localAuth && (mode!=="proxy" || options.udp)
     readonly property bool locked:api.connected||api.busy||api.ipBusy
     readonly property bool checkingApp:["appChecking","appDownloading"].includes(api.appUpdateState)
     readonly property string updateMessage:t(api.appUpdateState)+(api.releaseTag?"   "+api.releaseTag:"")
@@ -101,11 +106,16 @@ ApplicationWindow {
     property int latency:-1
     property string server:""
     property string scheme:""
+    readonly property bool tcpProbe:!scheme.startsWith("HY2 /")
     property string activeUrl:prefs.subscriptionUrl
     property string pending:""
     property bool remember:false
     property string name:prefs.subscriptionName
-    property bool hideDetails:prefs.conceal
+    property bool localHidden:false
+    property bool feedHidden:prefs.conceal
+    readonly property bool hideDetails:localHidden || feedHidden
+    property bool exporting:false
+    property string exportResult:""
     property bool userLoad:false
     property string pendingName:""
     property bool pendingHidden:false
@@ -126,35 +136,40 @@ ApplicationWindow {
         if(!["idle","online"].includes(api.state))return t(api.state)
         if(opts.appNotify && ["appAvailable","appManual","appReady","appError"].includes(api.appUpdateState))return updateMessage
         if(opts.notify && ["available","updated","updateError"].includes(api.updateState))return t(api.updateState)
+        if(authConflict)return t("authConflict")
         if(!ready)return t("missing")
         return ""
     }
     property bool waitingIp:false
     property string baseline:""
-    property double baselineTime:0
+    property bool pendingStart:false
+    readonly property var ipModes:[t("off"),t("exitOnly"),t("bothIps")]
     property bool revealIp:false
     onActiveChanged:if(!active)revealIp=false
     Timer {interval:30000;running:win.revealIp;onTriggered:win.revealIp=false}
     function clearLog(){
         events=[]
         baseline=""
+        pendingStart=false
         waitingIp=false
         revealIp=false
     }
     function checkAddress(via){
-        if(api.ipBusy || api.busy || via!==api.connected)return
+        if(options.manualNetwork || api.ipBusy || api.busy || via!==api.connected)return false
         if(!via)baseline=""
         revealIp=false
         waitingIp=true
         if(!api.checkIp(via)){
             waitingIp=false
             note("address","ipError")
+            return false
         }
+        return true
     }
     function setOption(key,value){
         const allowed=["theme","language","mode","ip","port","timeout","hours","appDays","days",
-                       "localDns","motion","showProtocol","dense","hideHost","sortNames","onLaunch",
-                       "showLatency","autoProbe","mux","udp","appInstall","install","appNotify","notify"]
+                       "ipPolicy","localDns","motion","showProtocol","dense","hideHost","sortNames","onLaunch",
+                       "showLatency","autoProbe","mux","udp","localAuth","manualNetwork","appInstall","install","appNotify","notify"]
         if(!allowed.includes(key))return
         const group=["language","theme"].includes(key)?appearance:options
         const old=group[key]
@@ -167,6 +182,7 @@ ApplicationWindow {
         function display(v){
             if(typeof v==="boolean")return t(v?"on":"off")
             if(key==="mode")return modeName(v)
+            if(key==="ipPolicy")return ipModes[v]||t("off")
             if(key==="ip")return [t("auto"),"IPv4","IPv6"][v]
             if(key==="language")return catalogs[v]?catalogs[v].name:t("auto")
             if(key==="theme")return t(v)
@@ -203,7 +219,7 @@ ApplicationWindow {
         if(locked || updating)return
         forget()
         prefs.theme="auto";prefs.language="auto";prefs.sync()
-        const defaults={port:10808,appDays:1,appInstall:true,appNotify:true,appChecked:0,appAttempt:0,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,mux:false,ip:0,motion:true,dense:false,showProtocol:false,sortNames:false,hideHost:true,onLaunch:false,hours:0,showLatency:true,autoProbe:false,timeout:4}
+        const defaults={port:10808,appDays:1,appInstall:true,appNotify:true,appChecked:0,appAttempt:0,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,localAuth:false,manualNetwork:false,mux:false,ip:0,motion:true,dense:false,showProtocol:false,sortNames:false,hideHost:true,onLaunch:false,hours:0,showLatency:true,ipPolicy:1,autoProbe:false,timeout:4}
         for(let key in defaults)options[key]=defaults[key]
         options.sync()
         clearLog();samples=[];totals=[];rates=[];started=0;seconds=0
@@ -215,7 +231,7 @@ ApplicationWindow {
     readonly property string elapsed:String(Math.floor(seconds/3600)).padStart(2,"0")+":"+String(Math.floor(seconds/60)%60).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0")
     function ms(v){return v===-1?"":v===-3?"…":v<0?"TCP ×":v+" ms"}
     function measure(){
-        if(selected>=0 && !locked){latency=-3;api.probe(selected,options.timeout)}
+        if(tcpProbe && selected>=0 && !locked){latency=-3;api.probe(selected,options.timeout)}
     }
     function choose(row,name,protocol,ms){
         selected=row
@@ -223,27 +239,29 @@ ApplicationWindow {
         scheme=protocol
         latency=ms
         tab=compact?0:1
-        if(options.autoProbe && options.showLatency)measure()
+        if(!options.manualNetwork && options.autoProbe && options.showLatency)measure()
     }
     function openSettings(section){settings.category=section;tab=2}
-    function openIp(){
+    function openPrivacy(){
+        activity.filter="audit"
+        activity.summary=false
         tab=4
-        activity.showIp()
     }
-    function openLink(){
-        if(!locked)form.begin()
+    function openLink(edit){
+        if(!locked)form.begin(edit)
     }
-    function fetch(url,save,aliasName,hidden,manual){
+    function fetch(url,save,aliasName,hidden,manual,format){
         if(locked)return
         lastFetch=Date.now()
-        pending=url.trim()
+        pending=format && format!=="subscription"?"":url.trim()
         pendingName=aliasName.trim()
         pendingHidden=hidden
         remember=save && /^https:\/\//i.test(pending)
         userLoad=manual
-        api.fetchSubscription(pending)
+        if(format && format!=="subscription")api.importProfiles(url,format==="json")
+        else api.fetchSubscription(pending)
     }
-    function refresh(){if(activeUrl)fetch(activeUrl,!!prefs.subscriptionUrl,name,hideDetails,false)}
+    function refresh(){if(activeUrl)fetch(activeUrl,!!prefs.subscriptionUrl,name,feedHidden,false)}
     function resetServer(){selected=-1;server="";scheme="";latency=-1;servers.clear()}
     function forget(){
         if(locked)return
@@ -255,17 +273,32 @@ ApplicationWindow {
         pendingName=""
         hasNodes=false
         resetServer()
-        name="";hideDetails=false;prefs.conceal=false;prefs.subscriptionName="";prefs.sync()
+        name="";localHidden=false;feedHidden=false;prefs.conceal=false;prefs.subscriptionName="";prefs.sync()
     }
     function action(){
         if(api.connected)api.disconnectCore()
         else if(api.ipBusy)return
         else if(selected<0 && !hasNodes){if(activeUrl)refresh();else openLink()}
         else if(selected<0){tab=1;servers.focusSearch()}
+        else if(authConflict)openSettings("inbound")
         else if(!ready)openSettings("connection")
-        else api.startServer(selected,options.port,mode,{udp:options.udp,localDns:options.localDns,mux:options.mux,ip:["auto","IPv4","IPv6"][options.ip]})
+        else {
+            baseline=""
+            if(effectivePolicy===2){
+                pendingStart=true
+                if(checkAddress(false))return
+                pendingStart=false
+            }
+            startSelected()
+        }
+    }
+    function startSelected(){
+        if(locked || selected<0 || !ready)return
+        if(latency===-3)latency=-1
+        api.startServer(selected,options.port,mode,{localAuth:options.localAuth,udp:options.udp,localDns:options.localDns,mux:options.mux,ip:["auto","IPv4","IPv6"][options.ip]})
     }
     function schedule(){
+        if(options.manualNetwork || locked || form.visible)return
         const now=Date.now()
         if(!locked && !form.visible && activeUrl && options.hours>0 && now-lastFetch>=options.hours*3600000)refresh()
         if(!locked && !checkingApp && api.appUpdateState!=="appReady" && options.appDays>0 &&
@@ -286,10 +319,9 @@ ApplicationWindow {
     Component.onCompleted:{
         note("main","opened")
         api.sortNames(options.sortNames)
-        if(options.onLaunch && prefs.subscriptionUrl)refresh()
-        schedule()
+        if(!options.manualNetwork && options.onLaunch && prefs.subscriptionUrl)refresh()
     }
-    Timer {interval:600000;running:!!win.baseline;onTriggered:win.baseline=""}
+    Timer {interval:15000;running:true;onTriggered:win.schedule()}
     Timer {interval:60000;running:true;repeat:true;onTriggered:win.schedule()}
     Timer {interval:1000;running:win.api.connected;repeat:true;onTriggered:win.sample()}
     Connections {
@@ -297,20 +329,22 @@ ApplicationWindow {
         function onIpChecked(via,address){
             if(!win.waitingIp)return
             win.waitingIp=false
-            if(!via || !address)win.baseline=""
-            if(!address){
-                win.note("address","ipError")
-                return
-            }
+            if(!address)win.note("address","ipError")
+            else win.note("address",via?"ipAfter":"ipBefore",address)
             if(via){
-                win.note("address","ipAfter",address)
-                if(win.baseline)win.note("address",address===win.baseline?"ipSame":"ipChanged")
+                if(address && win.baseline)win.note("address",address===win.baseline?"ipSame":"ipChanged")
                 win.baseline=""
-            }else{
-                win.note("address","ipBefore",address)
+            }else if(win.pendingStart){
                 win.baseline=address
-                win.baselineTime=Date.now()
+                win.pendingStart=false
+                win.startSelected()
             }
+        }
+        function onExported(name){
+            win.exporting=false
+            win.exportResult=name?"data/exports/"+name:win.t("exportError")
+            win.note("settings",name?"exported":"exportError")
+            servers.showExport()
         }
         function onMeasured(row,ms){if(win.selected===row)win.latency=ms}
         function onVersionRead(name,value){
@@ -328,15 +362,15 @@ ApplicationWindow {
         }
         function onChanged(){
             const s=win.api.state
-            if(["badUrl","empty","networkError","failed"].includes(s))win.pending=""
+            if(s!=="loading" && s!=="idle")win.pending=""
+            if(s!=="online" && s!=="starting")win.baseline=""
             if(s!==win.lastState){
                 win.lastState=s
-                win.note(["loading","badUrl","networkError","empty"].includes(s)?"subscription":win.mode==="proxy"?"core":"tunnel",s)
+                win.note(["loading","badUrl","badJson","badInput","networkError","empty","invalidVpn","amneziaFree","amneziaService","amneziaAwg","amneziaUnsupported","duplicate","tooMany"].includes(s)?"subscription":win.mode==="proxy"?"core":"tunnel",s)
                 if(s==="online"){
                     win.started=Date.now();win.samples=[];win.totals=[];win.rates=[]
                     win.sample()
-                    if(win.baseline && Date.now()-win.baselineTime<600000 && Date.now()>=win.baselineTime)
-                        win.checkAddress(true)
+                    if(win.effectivePolicy===1 || win.effectivePolicy===2)win.checkAddress(true)
                     else win.baseline=""
                 }else win.rates=[]
             }
@@ -349,17 +383,23 @@ ApplicationWindow {
             }
         }
         function onLoaded(){
-            win.activeUrl=/^https:\/\//i.test(win.pending)?win.pending:""
             win.hasNodes=true
-            win.name=win.pendingName
-            win.hideDetails=win.pendingHidden
-            appearance.subscriptionUrl=win.remember?win.pending:""
-            appearance.subscriptionName=win.remember?win.name:""
-            appearance.conceal=win.remember&&win.hideDetails
-            appearance.sync()
+            if(win.pending){
+                win.activeUrl=win.pending
+                win.name=win.pendingName
+                win.feedHidden=win.pendingHidden
+                appearance.subscriptionUrl=win.remember?win.pending:""
+                appearance.subscriptionName=win.remember?win.name:""
+                appearance.conceal=win.remember&&win.feedHidden
+                appearance.sync()
+            }else win.localHidden=win.localHidden||win.pendingHidden
             win.pending=""
             win.pendingName=""
             win.resetServer()
+            if(win.userLoad){
+                const first=win.api.firstProfile()
+                if(first.title){win.selected=first.row;win.server=first.title;win.scheme=first.protocol}
+            }
             win.note("subscription","loaded")
             if(win.userLoad||win.tab<2)win.tab=1
             form.dismiss()
@@ -371,8 +411,9 @@ ApplicationWindow {
         if(options.motion && visible)reveal.restart()
     }
     NumberAnimation {id:reveal;target:body;property:"opacity";from:0.44;to:1;duration:165;easing.type:Easing.OutCubic}
+    Shortcut {sequence:"Ctrl+L";enabled:win.tab===4 && !form.visible && !win.api.ipBusy;onActivated:win.clearLog()}
     Shortcut {sequence:"Ctrl+R";enabled:win.tab===4 && !form.visible;onActivated:activity.report()}
-    Shortcut {sequence:"Escape";onActivated:{if(form.visible)form.dismiss();else win.tab=1}}
+    Shortcut {sequence:"Escape";onActivated:{if(form.visible && !win.api.busy)form.dismiss();else win.tab=1}}
     Rectangle {
         id:screen
         anchors.fill:parent

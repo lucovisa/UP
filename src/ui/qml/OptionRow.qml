@@ -63,7 +63,7 @@ Rectangle {
                 contentItem:Word {text:choice.modelData;color:r.app.ink}
                 background:Rectangle {color:choice.index===select.highlightedIndex?r.app.tint:r.app.rowBg}
             }
-            onActivated:function(i){r.picked(i)}
+            onActivated:function(i){r.picked(i);currentIndex=Qt.binding(function(){return r.index})}
             background:Rectangle {radius:3;color:r.app.layer}
             indicator:NavIcon {shape:"next";rotation:90;pen:r.app.sub;width:16;height:16;x:select.width-25;y:8}
             contentItem:Word {text:select.displayText;color:r.app.ink;leftPadding:7;rightPadding:20;font.pixelSize:14}

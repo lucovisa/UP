@@ -29,7 +29,7 @@ inline QByteArray flatAndroidConfig(const QByteArray& config){
     return QJsonDocument(root).toJson(QJsonDocument::Compact);
 }
 
-inline QByteArray androidConfig(const QString& uri, int port){
+inline QByteArray androidConfig(const QString& uri, int port,const QString& localPassword={}){
     using Object = QJsonObject;
     if(port<1024 || port>65535) return {};
     QUrl url(uri);
@@ -48,7 +48,7 @@ inline QByteArray androidConfig(const QString& uri, int port){
         params=vm;
         params.insert("type",vm.value("net"));
         params.insert("security",vm.value("tls"));
-    } else if(protocol!="ss" && protocol!="vless" && protocol!="trojan") return {};
+    } else if(protocol!="hy2" && protocol!="ss" && protocol!="vless" && protocol!="trojan") return {};
     if(host.isEmpty() || secret.isEmpty() || remote<1 || remote>65535) return {};
     auto get=[&](QString key,QString fallback=QString()){
         auto value=params.value(key).toString();
@@ -56,10 +56,28 @@ inline QByteArray androidConfig(const QString& uri, int port){
     };
     Object inbound{{"listen","127.0.0.1"},{"port",port},{"protocol","socks"},
                    {"settings",Object{{"auth","noauth"},{"udp",false}}}};
+    if(!localPassword.isEmpty()){
+        if(localPassword.size()!=32)return {};
+        Object account{{"user","up"},{"pass",localPassword}};
+        inbound.insert("settings",Object{{"auth","password"},{"accounts",QJsonArray{account}},{"udp",false}});
+    }
     auto wrap=[&](const Object& outbound){
         return QJsonDocument(Object{{"log",Object{{"loglevel","none"}}},
             {"inbounds",QJsonArray{inbound}},{"outbounds",QJsonArray{outbound}}}).toJson(QJsonDocument::Compact);
     };
+    if(protocol=="hy2"){
+        if(!url.password().isEmpty() || (url.path()!="" && url.path()!="/"))return {};
+        for(auto it=params.constBegin();it!=params.constEnd();++it){
+            if(it.key()=="sni")continue;
+            if((it.key()!="insecure" && it.key()!="allowInsecure") ||
+               (it.value().toString()!="0" && it.value().toString().toLower()!="false"))return {};
+        }
+        Object settings{{"address",host},{"port",remote},{"version",2}};
+        Object stream{{"network","hysteria"},{"security","tls"},
+                      {"tlsSettings",Object{{"serverName",get("sni",host)},{"alpn",QJsonArray{"h3"}}}},
+                      {"hysteriaSettings",Object{{"version",2},{"auth",secret}}}};
+        return wrap(Object{{"protocol","hysteria"},{"settings",settings},{"streamSettings",stream}});
+    }
     if(protocol=="ss"){
         const auto password=url.password(QUrl::FullyDecoded);
         if(password.isEmpty()||!QStringList{"aes-128-gcm","aes-256-gcm","chacha20-ietf-poly1305"}.contains(secret))return {};

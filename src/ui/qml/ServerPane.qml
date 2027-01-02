@@ -5,6 +5,37 @@ import QtQuick.Layouts
 Item {
     id:pane
     required property var app
+    function showExport(){exportDialog.open()}
+    Popup {
+        id:exportDialog
+        anchors.centerIn:Overlay.overlay
+        width:Math.min(450,pane.app.width-24)
+        padding:18
+        modal:true
+        focus:true
+        background:Rectangle {color:pane.app.rowBg;radius:6;border.color:pane.app.edge}
+        contentItem:ColumnLayout {
+            spacing:16
+            Word {text:pane.app.t("export");font.pixelSize:18;Layout.fillWidth:true;wrapMode:Text.Wrap}
+            Word {text:pane.app.exportResult || (pane.app.t("exportWarn")+(pane.app.opts.localAuth?"\n\n"+pane.app.t("exportAuth"):""));Layout.fillWidth:true;wrapMode:Text.Wrap}
+            RowLayout {
+                Layout.alignment:Qt.AlignRight
+                UpButton {app:pane.app;text:app.t("close");onClicked:exportDialog.close()}
+                UpButton {
+                    app:pane.app
+                    visible:!app.exportResult
+                    enabled:!app.locked && !app.exporting && app.selected>=0 && !app.hideDetails
+                    text:app.t("save")
+                    primary:true
+                    onClicked:{
+                        exportDialog.close()
+                        app.exporting=true
+                        app.api.exportProfile(app.selected,app.opts.port,app.opts.localAuth)
+                    }
+                }
+            }
+        }
+    }
     function showActions(){actions.open()}
     function clear(){search.clear()}
     function focusSearch(){search.forceActiveFocus()}
@@ -44,7 +75,7 @@ Item {
                     required property string modelData
                     implicitWidth:27
                     implicitHeight:36
-                    enabled:modelData==="more"||(pane.app.selected>=0&&!pane.app.locked)
+                    enabled:modelData==="more"||(pane.app.tcpProbe && pane.app.selected>=0&&!pane.app.locked)
                     opacity:enabled?1:.4
                     text:pane.app.t(modelData==="ping"?"probe":"more")
                     ToolTip.text:text
@@ -80,6 +111,12 @@ Item {
             enter:Transition {NumberAnimation {property:"opacity";from:0;to:1;duration:pane.app.opts.motion?100:0}}
             ActionItem { text:pane.app.t("add");enabled:!pane.app.locked;onTriggered:pane.app.openLink() }
             ActionItem { text:pane.app.t("refresh");enabled:!!pane.app.activeUrl&&!pane.app.locked;onTriggered:pane.app.refresh() }
+            ActionItem {
+                text:pane.app.t("export")
+                visible:!pane.app.mobile
+                enabled:!pane.app.mobile && pane.app.selected>=0 && !pane.app.hideDetails && !pane.app.locked && !pane.app.exporting
+                onTriggered:{pane.app.exportResult="";pane.showExport()}
+            }
             ActionItem { text:pane.app.t("subscription");onTriggered:pane.app.openSettings("subscription") }
         }
         ListView {

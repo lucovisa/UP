@@ -51,17 +51,19 @@ func UPStop() {
 //export UPFetch
 func UPFetch(raw *C.char, output *C.char, limit C.int) C.int {
     client := http.Client{
+        Transport: &http.Transport{DisableKeepAlives:true, MaxResponseHeaderBytes:65536},
         Timeout: 20*time.Second,
         CheckRedirect: func(req *http.Request, via []*http.Request) error {
             if len(via)>4 || req.URL.Scheme!="https" || req.URL.User!=nil ||
                 !strings.EqualFold(req.URL.Host,via[0].URL.Host) {
                 return http.ErrUseLastResponse
             }
+            req.Header.Del("Referer")
             return nil
         },
     }
     req, err := http.NewRequest("GET", C.GoString(raw), nil)
-    if err!=nil || req.URL.Scheme!="https" || req.URL.User!=nil {
+    if err!=nil || req.URL.Scheme!="https" || req.URL.User!=nil || req.URL.Hostname()=="" {
         return 0
     }
     resp, err := client.Do(req)
@@ -84,17 +86,28 @@ func UPFetch(raw *C.char, output *C.char, limit C.int) C.int {
 }
 
 //export UPCheckIP
-func UPCheckIP(port C.int, output *C.char) C.int {
+func UPCheckIP(port C.int, password *C.char, output *C.char) C.int {
     transport := &http.Transport{DisableKeepAlives:true, DisableCompression:true}
     if port != 0 {
         if port < 1024 || port > 65535 {
             return 0
         }
-        transport.Proxy = http.ProxyURL(&url.URL{Scheme:"socks5",Host:"127.0.0.1:"+strconv.Itoa(int(port))})
+        proxy := &url.URL{Scheme:"socks5", Host:"127.0.0.1:"+strconv.Itoa(int(port))}
+        if pass := C.GoString(password); pass != "" {
+            if len(pass) != 32 {
+                return 0
+            }
+            proxy.User = url.UserPassword("up", pass)
+        }
+        transport.Proxy = http.ProxyURL(proxy)
+    }
+    timeout := 12*time.Second
+    if port == 0 {
+        timeout = 4*time.Second
     }
     client := http.Client{
         Transport: transport,
-        Timeout: 12*time.Second,
+        Timeout: timeout,
         CheckRedirect: func(*http.Request, []*http.Request) error {return http.ErrUseLastResponse},
     }
     resp, err := client.Get("https://api.ipify.org/")

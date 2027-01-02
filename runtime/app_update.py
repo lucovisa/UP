@@ -23,6 +23,29 @@ REQUIRED={'version.txt','bin/UP','start.py','app_update.py','engine.py','transpo
           'helpers.py','clash.py','ip_check.py','plugins/platforms/libqxcb.so','lib/libQt6Core.so.6'}
 
 
+def directory(path):
+    info=path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.geteuid() or info.st_mode&0o022:
+        raise ValueError()
+
+
+def checked_file(path,limit):
+    info=path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_uid!=os.geteuid()
+        or info.st_mode&0o022 or not 0<info.st_size<=limit):
+        raise ValueError()
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    if not os.path.samestat(info,os.fstat(fd)):
+        os.close(fd)
+        raise ValueError()
+    return os.fdopen(fd,'rb')
+
+
+def read_meta(path):
+    with checked_file(path,128) as stream:
+        return stream.read(129).decode('ascii')
+
+
 def version(tag):
     if re.fullmatch(r'[vV]?[0-9]{1,9}(?:\.[0-9]{1,9}){0,3}',tag):
         parts=tuple(int(n) for n in tag.lstrip('vV').split('.'))
@@ -31,7 +54,7 @@ def version(tag):
 
 
 def current(app):
-    return (app/'version.txt').read_text(encoding='ascii').strip()
+    return read_meta(app/'version.txt').strip()
 
 
 def newer(tag,local):
@@ -58,6 +81,7 @@ def release(info):
 
 def unpack(archive,tag,target=None):
     seen=set()
+    files=set()
     total=0
     with zipfile.ZipFile(archive) as z:
         if len(z.infolist())>30000:
@@ -66,13 +90,19 @@ def unpack(archive,tag,target=None):
             name=item.filename
             parts=name.rstrip('/').split('/')
             kind=stat.S_IFMT(item.external_attr>>16)
-            if (not name.startswith('UP/') or '\\' in name or item.flag_bits&1 or
-                any(p in ('','.','..') for p in parts) or name in seen or
+            if (name!=item.orig_filename or len(name)>1024 or len(parts)>48 or
+                not name.startswith('UP/') or '\\' in name or item.flag_bits&1 or
+                any(p in ('','.','..') for p in parts) or name.rstrip('/') in seen or
                 kind not in (0,stat.S_IFREG,stat.S_IFDIR)):
                 raise ValueError()
-            seen.add(name)
+            if item.is_dir()!=(kind==stat.S_IFDIR) and kind!=0:
+                raise ValueError()
+            seen.add(name.rstrip('/'))
             if not name.startswith(PREFIX) or item.is_dir():
                 continue
+            if item.compress_type not in (zipfile.ZIP_DEFLATED,zipfile.ZIP_STORED):
+                raise ValueError()
+            files.add(name)
             total+=item.file_size
             if total>UNPACK_LIMIT or item.file_size>LIMIT:
                 raise ValueError()
@@ -90,7 +120,7 @@ def unpack(archive,tag,target=None):
                 with z.open(item) as src,dest.open('xb') as out:
                     shutil.copyfileobj(src,out)
                 dest.chmod(0o700 if rel=='bin/UP' else 0o600)
-        if not all(PREFIX+f in seen for f in REQUIRED):
+        if not all(PREFIX+f in files for f in REQUIRED):
             raise ValueError()
 
 
@@ -98,8 +128,13 @@ def check(app,operation,download):
     data=app.parent
     state=data/'state'
     pending=state/'up-pending'
-    if pending.exists():
-        return 'appReady', (pending/'tag').read_text()
+    directory(state)
+    if os.path.lexists(pending):
+        directory(pending)
+        tag=read_meta(pending/'tag')
+        if not version(tag):
+            raise ValueError()
+        return 'appReady',tag
     try:
         info=json.loads(download(API,2*1024**2))
     except HTTPError as err:
@@ -149,11 +184,15 @@ def sync_translations(data,old,active):
     translations=data/'languages'
     if translations.is_symlink() or not translations.is_dir():
         return
+    if (active/'languages').is_symlink() or (old/'languages').is_symlink():
+        return
     for new in (active/'languages').glob('*.json'):
+        if new.is_symlink() or not new.is_file() or new.stat().st_size>262144:
+            continue
         previous=old/'languages'/new.name
         dest=translations/new.name
         if not dest.is_symlink() and (not dest.exists() or
-            (previous.is_file() and dest.is_file() and dest.stat().st_size==previous.stat().st_size
+            (not previous.is_symlink() and previous.is_file() and dest.is_file() and dest.stat().st_size==previous.stat().st_size<=262144
              and dest.read_bytes()==previous.read_bytes())):
             with tempfile.NamedTemporaryFile(dir=translations,delete=False) as tmp:
                 tmp.write(new.read_bytes())
@@ -166,30 +205,37 @@ def apply(data):
     pending=state/'up-pending'
     trial=state/'up-trial'
     backup=trial/'bundle'
-    if trial.exists():
-        if trial.is_symlink() or backup.is_symlink():
-            raise ValueError()
+    directory(state)
+    directory(app)
+    if os.path.lexists(trial):
+        directory(trial)
+        if os.path.lexists(backup):
+            directory(backup)
         marker=trial/'starting'
-        if marker.is_file() and current(app)==marker.read_text():
+        if os.path.lexists(marker) and current(app)==read_meta(marker):
+            directory(backup)
             exchange(app,backup)
             sync_translations(data,backup,app)
-            (state/'up-failed').touch()
+            try:
+                with (state/'up-failed').open('xb'):
+                    pass
+            except FileExistsError:
+                pass
         shutil.rmtree(trial)
-    if not pending.exists():
+    if not os.path.lexists(pending):
         return False
-    if pending.is_symlink():
-        raise ValueError()
+    directory(pending)
     try:
-        tag=(pending/'tag').read_text(encoding='ascii')
+        tag=read_meta(pending/'tag')
         local=current(app)
-        if local!=(pending/'from').read_text() or not version(tag) or (local!='&&' and not newer(tag,local)):
+        if local!=read_meta(pending/'from') or not version(tag) or (local!='&&' and not newer(tag,local)):
             raise ValueError()
         package=pending/'package'
-        with package.open('rb') as f:
+        with checked_file(package,LIMIT) as f:
             digest=hashlib.sha256()
             for chunk in iter(lambda:f.read(1024**2),b''):
                 digest.update(chunk)
-            if digest.hexdigest()!=(pending/'digest').read_text():
+            if digest.hexdigest()!=read_meta(pending/'digest'):
                 raise ValueError()
             backup.mkdir(parents=True)
             f.seek(0)
@@ -208,7 +254,9 @@ if __name__=='__main__':
     sys.path.insert(0,str(app))
     import engine
     try:
-        with (app.parent/'state'/'up.lock').open('a') as lock:
+        state=app.parent/'state'
+        directory(state)
+        with os.fdopen(os.open(state/'up.lock',os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600),'wb') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             print(*check(app,sys.argv[1],engine.download),flush=True)
     except Exception:

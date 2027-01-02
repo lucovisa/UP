@@ -21,6 +21,12 @@ class Profiles(yaml.BaseLoader):
         self.depth -= 1
         return node
 
+    def construct_mapping(self, node, deep=False):
+        result = super().construct_mapping(node, deep)
+        if len(result) != len(node.value):
+            raise ValueError()
+        return result
+
     depth = nodes = 0
 
 

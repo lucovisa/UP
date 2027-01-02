@@ -8,15 +8,10 @@ Item {
     property string filter:"main"
     property bool license:false
     property bool summary:false
-    readonly property var channels:["main","core","tunnel","subscription","settings","address"]
-    property bool proxyOnly:false
-    function showIp(){
-        filter="address"
-        summary=false
-        proxyOnly=app.api.connected
-        if(!app.api.ipBusy && !app.api.busy)consent.open()
-    }
+    readonly property var channels:["main","core","tunnel","subscription","audit"]
+    readonly property bool privateView:filter==="audit" && !summary
     onFilterChanged:app.revealIp=false
+    onEnabledChanged:if(!enabled && app)app.revealIp=false
     onVisibleChanged:{license=false;summary=false}
     function report(){app.revealIp=false;summary=!summary}
     function formatted(n){
@@ -27,38 +22,13 @@ Item {
     }
     function logText(){
         if(summary)return "UP "+app.buildTag+"\n"+app.device+"\n"+app.modeLabel+"\n"+app.t(app.api.state)+"\n"+app.elapsed+"\n"+app.t("ping")+"   "+(app.ms(app.latency)||"—")
-        return app.events.filter(e=>filter==="main"||filter===e.group).map(function(e){
+        return app.events.filter(function(e){
+            const privateEvent=e.group==="settings" || e.group==="address"
+            return privateEvent?page.privateView:!page.privateView && (filter==="main" || filter===e.group)
+        }).map(function(e){
             const detail=e.group==="address" && e.detail && !app.revealIp?"•••.•••.•••.•••":e.detail
             return "["+e.time+"]   ["+app.t(e.group)+"]   "+app.t(e.key)+(detail?"    "+detail:"")
         }).join("\n")
-    }
-    Popup {
-        id:consent
-        anchors.centerIn:Overlay.overlay
-        width:Math.min(440,page.app.width-24)
-        modal:true
-        focus:true
-        padding:18
-        background:Rectangle {radius:6;color:page.app.rowBg;border.color:page.app.edge}
-        contentItem:ColumnLayout {
-            spacing:16
-            Word {text:page.app.t("ipCheck");font.pixelSize:19;Layout.fillWidth:true}
-            Word {text:page.app.t(page.proxyOnly?"ipConsentProxy":"ipConsent");Layout.fillWidth:true;wrapMode:Text.Wrap;color:page.app.ink}
-            RowLayout {
-                Layout.alignment:Qt.AlignRight
-                UpButton {app:page.app;text:app.t("close");onClicked:consent.close()}
-                UpButton {
-                    app:page.app
-                    primary:true
-                    text:app.t("ipCheck")
-                    enabled:!app.api.ipBusy && !app.api.busy && page.proxyOnly===app.api.connected
-                    onClicked:{
-                        consent.close()
-                        page.app.checkAddress(page.proxyOnly)
-                    }
-                }
-            }
-        }
     }
     component Section:Word {Layout.fillWidth:true;Layout.topMargin:14;Layout.bottomMargin:7;textFormat:Text.PlainText}
     component Info:OptionRow {app:page.app;kind:"text"}
@@ -94,18 +64,7 @@ Item {
             Layout.fillHeight:true
             spacing:10
             GridLayout {
-                Layout.fillWidth:true
-                columns:page.width<620?2:4
-                columnSpacing:6
-                rowSpacing:6
-                component LogButton:UpButton {app:page.app;Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0}
-                LogButton {text:app.api.ipBusy?app.t("checking"):app.t("ipCheck");primary:true;enabled:!app.api.busy&&!app.api.ipBusy;onClicked:page.showIp()}
-                LogButton {text:app.t(app.revealIp?"hideIp":"showIp");enabled:!page.summary && app.events.some(e=>e.group==="address"&&!!e.detail);onClicked:{const show=!app.revealIp;page.filter="address";app.revealIp=show}}
-                LogButton {text:app.t(page.summary?"logs":"report");onClicked:page.report()}
-                LogButton {text:app.t("clearLog");enabled:!app.api.ipBusy;onClicked:{page.summary=false;app.clearLog()}}
-            }
-            GridLayout {
-                columns:page.width<500?2:page.width<900?3:6
+                columns:page.width<560?2:page.width<925?3:5
                 columnSpacing:1
                 rowSpacing:1
                 Layout.fillWidth:true
@@ -117,8 +76,9 @@ Item {
                         Layout.fillWidth:true
                         Layout.preferredWidth:1
                         Layout.minimumWidth:0
-                        implicitHeight:34
-                        onClicked:{page.summary=false;page.filter=modelData}
+                        Layout.columnSpan:modelData==="audit"?parent.columns===2?2:parent.columns===3?2:1:1
+                        implicitHeight:38
+                        onClicked:{page.summary=false;page.filter=modelData;page.app.revealIp=false}
                         contentItem:Word {text:page.app.t(channel.modelData);horizontalAlignment:Text.AlignHCenter;font.pixelSize:14}
                         background:Rectangle {
                             color:page.filter===channel.modelData?page.app.bg:page.app.rowBg
@@ -128,12 +88,51 @@ Item {
                     }
                 }
             }
+            RowLayout {
+                visible:page.privateView
+                Layout.fillWidth:true
+                Word {
+                    Layout.fillWidth:true
+                    wrapMode:Text.Wrap
+                    text:page.app.api.ipBusy?page.app.t("checking"):page.app.ipModes[page.app.effectivePolicy]||page.app.t("off")
+                    color:page.app.sub
+                }
+                UpButton {
+                    app:page.app
+                    quiet:true
+                    visible:app.events.some(e=>e.group==="address" && !!e.detail)
+                    text:app.t(app.revealIp?"hideIp":"showIp")
+                    onClicked:app.revealIp=!app.revealIp
+                }
+                AbstractButton {
+                    implicitWidth:34
+                    implicitHeight:34
+                    Accessible.name:page.app.t("settings")
+                    onClicked:page.app.openSettings("audit")
+                    NavIcon {anchors.centerIn:parent;shape:"settings";pen:page.app.sub}
+                }
+            }
             ScrollView {
                 Layout.fillWidth:true
                 Layout.fillHeight:true
                 clip:true
+                id:journal
+                contentWidth:availableWidth
                 TextArea {
+                    id:entries
+                    implicitWidth:1
+                    width:journal.availableWidth
                     text:page.logText()
+                    Word {
+                        anchors.top:parent.top
+                        anchors.left:parent.left
+                        anchors.right:parent.right
+                        anchors.margins:14
+                        wrapMode:Text.Wrap
+                        text:page.app.t("noEvents")
+                        color:page.app.sub
+                        visible:page.privateView && !entries.text
+                    }
                     padding:14
                     font.pixelSize:14
                     textFormat:TextEdit.PlainText

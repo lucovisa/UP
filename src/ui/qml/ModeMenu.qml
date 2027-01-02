@@ -56,21 +56,28 @@ AbstractButton {
                     property bool active: button.app.mode===modelData
                     Layout.fillWidth:true
                     implicitHeight:modelData==="tun"?30:32
-                    enabled:modelData!=="tun"
+                    enabled:modelData!=="tun" && (!button.app.opts.localAuth || modelData==="proxy")
                     text:button.app.modeName(modelData)
                     contentItem:Word {
                         text:opt.text
                         leftPadding:9
                         color:opt.enabled?button.app.ink:button.app.sub
-                        font.bold:!opt.enabled
+                        font.bold:opt.modelData==="tun"
                     }
                     background:Rectangle {
                         color:opt.active?button.app.tint:(opt.visualFocus||opt.hovered)?button.app.layer:"transparent"
                         Rectangle { visible:opt.active;width:3;height:20;anchors.verticalCenter:parent.verticalCenter;color:button.app.accent }
-                        Rectangle {visible:!opt.enabled;height:1;width:parent.width;color:button.app.edge}
+                        Rectangle {visible:opt.modelData==="tun";height:1;width:parent.width;color:button.app.edge}
                     }
                     onClicked:{button.app.setOption("mode",modelData);selector.close()}
                 }
+            }
+            Word {
+                visible:button.app.opts.localAuth
+                Layout.fillWidth:true
+                wrapMode:Text.Wrap
+                color:button.app.sub
+                text:button.app.t("authConflict")
             }
             Rectangle {Layout.fillWidth:true;implicitHeight:1;color:button.app.edge}
             AbstractButton {

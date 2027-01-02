@@ -1,3 +1,5 @@
+#include "Amnezia.hpp"
+#include "ProfilePolicy.hpp"
 #include "subscriptions/SubscriptionParser.hpp"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -57,11 +59,31 @@ QString ssLink(QString uri){
 
 // Import connection fields only
 QString fromObject(const Obj& obj){
+    if(!allowedOptions(obj))return {};
     if(obj.contains("uri"))return field(obj,"uri");
     const bool xray=obj.contains("protocol");
     const bool clash=obj.contains("cipher") || obj.contains("port");
     auto proto=field(obj,xray?"protocol":"type").toLower();
     if(proto=="shadowsocks")proto="ss";
+    if(proto=="hysteria2" || proto=="hy2" || (proto=="hysteria" && xray)){
+        const auto peer=xray?obj.value("settings").toObject():obj;
+        const auto stream=obj.value("streamSettings").toObject();
+        const auto tls=xray?stream.value("tlsSettings").toObject():obj.value("tls").toObject();
+        const auto hy=stream.value("hysteriaSettings").toObject();
+        if(obj.contains("obfs") || obj.contains("ports") || obj.contains("server_ports") ||
+           obj.contains("detour") || obj.contains("dialer-proxy") || obj.contains("proxySettings") ||
+           stream.contains("sockopt") || !allowedOptions(tls) || obj.contains("fingerprint"))return {};
+        if(xray && (field(stream,"security")!="tls" || field(stream,"network")!="hysteria" ||
+           field(hy,"version")!="2" || field(peer,"version")!="2"))return {};
+        if(!xray && !clash && !enabled(tls,"enabled"))return {};
+        QUrl server;
+        server.setHost(field(peer,xray?"address":"server"));
+        server.setPort(field(peer,xray||clash?"port":"server_port").toInt());
+        auto auth=xray?field(hy,"auth"):field(obj,"password");
+        auto sni=clash&&!xray?field(obj,"sni"):field(tls,xray?"serverName":"server_name");
+        if(server.host().isEmpty() || server.port()<1 || auth.isEmpty())return {};
+        return "hy2://"+encode(auth)+"@"+server.authority(QUrl::FullyEncoded)+(sni.isEmpty()?QString():"?sni="+encode(sni));
+    }
     if(!QStringList{"ss","vmess","vless","trojan"}.contains(proto))return {};
     auto peer=xray?obj.value("settings").toObject():obj;
     auto stream=obj.value("streamSettings").toObject();
@@ -103,14 +125,11 @@ QString fromObject(const Obj& obj){
         if(!enabled(tls,"enabled") && !enabled(obj,"tls") && !(clash && proto=="trojan" && !obj.contains("tls")))return {};
         security=(enabled(reality,"enabled") || (clash && !reality.isEmpty()))?"reality":"tls";
     } else tls=stream.value(security+"Settings").toObject();
-    if((security!="tls" && security!="reality")||enabled(tls,"insecure")||enabled(obj,"skip-cert-verify")||
-       enabled(tls,"allowInsecure")||tls.contains("certificate")||tls.contains("certificate_path"))return {};
+    if((security!="tls" && security!="reality") || !allowedOptions(tls))return {};
     auto sni=field(tls,xray?"serverName":"server_name");
     auto fp=field(tls,"fingerprint");
     if(!xray)fp=clash?field(obj,"client-fingerprint"):field(tls.value("utls").toObject(),"fingerprint");
     if(clash && !xray)sni=field(obj,obj.contains("servername")?"servername":"sni");
-    if(tls.contains("pinnedPeerCertificateChainSha256")||tls.contains("pinnedPeerCertificatePublicKeySha256")||
-       tls.contains("certificate_public_key_sha256")||tls.contains("certificates"))return {};
     if(xray)transport=stream.value(net+"Settings").toObject();
     else if(clash)transport=obj.value(net+"-opts").toObject();
     if(transport.contains("extra") || transport.contains("downloadSettings"))return {};
@@ -153,13 +172,16 @@ SubscriptionFormat SubscriptionParser::detectFormat(const QByteArray& payload){
 }
 
 bool SubscriptionParser::parse(const QByteArray& payload,SubscriptionDocument* out,QString* error){
-    if(!out || payload.size()>4194304)return false;
+    if(!out || payload.size()>4194304 || payload.contains('\0'))return false;
     const auto data=unwrap(payload);
+    QString issue;
+    qsizetype budget=4194304;
     SubscriptionDocument result;
     auto add=[&](QString uri,QString title={}){
         uri=uri.trimmed();
         if(uri.size()>16384 || !uri.contains("://") || result.routes.size()>=3000)return;
-        if(!QStringList{"ss","vmess","vless","trojan"}.contains(uri.section("://",0,0).toLower()))return;
+        if(uri.startsWith("hysteria2://",Qt::CaseInsensitive))uri="hy2://"+uri.mid(12);
+        if(!QStringList{"ss","vmess","vless","trojan","hy2"}.contains(uri.section("://",0,0).toLower()))return;
         if(uri.contains(QChar(u'\0')) || uri.contains('\n') || uri.contains('\r'))return;
         if(title.isEmpty())title=uri.section('#',1);
         if(uri.startsWith("ss://",Qt::CaseInsensitive))uri=ssLink(uri);
@@ -170,9 +192,7 @@ bool SubscriptionParser::parse(const QByteArray& payload,SubscriptionDocument* o
         route.rawUriOrJson=uri;
         result.routes.append(route);
     };
-    if(data.startsWith('{') || data.startsWith('[')){
-        auto doc=QJsonDocument::fromJson(data);
-        auto items=doc.isArray()?doc.array():QJsonArray{doc.object()};
+    auto consume=[&](const QJsonArray& items){
         auto item=[&](const QJsonValue& value,QString fallback={}){
             if(value.isString())return add(value.toString());
             const auto o=value.toObject();
@@ -193,16 +213,26 @@ bool SubscriptionParser::parse(const QByteArray& payload,SubscriptionDocument* o
                 }
             }
         }
-    } else {
+    };
+    if(!data.isValidUtf8())return false;
+    if(data.startsWith('{') || data.startsWith('[')){
+        const auto doc=QJsonDocument::fromJson(data);
+        consume(doc.isArray()?doc.array():QJsonArray{doc.object()});
+    }else{
+        int wrappers=0;
         for(qsizetype pos=0;pos<data.size() && result.routes.size()<3000;){
             auto end=data.indexOf('\n',pos);
             if(end<0)end=data.size();
-            if(end-pos<=16384)add(QString::fromUtf8(data.mid(pos,end-pos)));
+            const auto line=QByteArrayView(data).sliced(pos,end-pos).trimmed();
+            if(line.first(qMin(qsizetype(6),line.size())).compare("vpn://",Qt::CaseInsensitive)==0){
+                if(++wrappers>32 || budget<=0)break;
+                consume(amneziaProfiles(QString::fromUtf8(line),budget,issue));
+            }else if(line.size()<=16384)add(QString::fromUtf8(line));
             pos=end+1;
         }
     }
     if(result.routes.isEmpty()){
-        if(error)*error=QStringLiteral("No supported profiles");
+        if(error)*error=issue.isEmpty()?QStringLiteral("empty"):issue;
         return false;
     }
     *out=std::move(result);
