@@ -10,6 +10,8 @@ extern "C" int UPFetch(const char*,char*,int,char*);
 #include "subscriptions/SubscriptionParser.hpp"
 #include "subscriptions/ProfilePolicy.hpp"
 #include <QCoreApplication>
+#include <QSaveFile>
+#include <QCryptographicHash>
 #ifndef Q_OS_ANDROID
 #include <QProcessEnvironment>
 #include <sys/stat.h>
@@ -18,6 +20,9 @@ extern "C" int UPFetch(const char*,char*,int,char*);
 #include <QDir>
 #include <QFileInfo>
 #include <QHostAddress>
+#include <QNetworkProxy>
+#include <QUdpSocket>
+#include <utility>
 #include <QNetworkReply>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -104,8 +109,15 @@ ApplicationController::ApplicationController(QObject* parent):QObject(parent){
             if(proxy.readLine().trimmed()=="ready" && state=="starting")status("online");
         }
     });
-    connect(&proxy,&QProcess::finished,this,[this](int code,QProcess::ExitStatus){
-        status(state=="stopping" ? "idle" : code==5 ? "tunError" : code==6 ? "missing" : code==3 ? "unsupported" : "failed");
+    connect(&proxy,&QProcess::finished,this,[this](int code,QProcess::ExitStatus exit){
+        if(state=="stopping")return status("idle");
+        if(exit!=QProcess::NormalExit)return status("failed");
+        static const QMap<int,QString> errors{
+            {3,"unsupported"},{5,"tunError"},{6,"missing"},{7,"portBusy"},
+            {8,"coreAccess"},{9,"coreRejected"},{10,"coreBusy"},{11,"coreTimeout"},
+            {12,"realityTransport"},{13,"realityKey"}
+        };
+        status(errors.value(code,"failed"));
     });
     connect(&proxy,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
         if(e==QProcess::FailedToStart) status("failed");
@@ -218,6 +230,76 @@ void ApplicationController::downloadHelper(const QString& mode){
     updater.start();
 #endif
 }
+bool ApplicationController::desktopLogo(bool enabled){
+#ifdef Q_OS_ANDROID
+    Q_UNUSED(enabled)
+    return false;
+#else
+    const auto data=QDir(dataDir()).canonicalPath();
+    if(data.isEmpty() || QFileInfo(data).fileName()!="data")return false;
+    QFile entry(QFileInfo(data).absolutePath()+"/UP.desktop");
+    QFile asset(":/up.png");
+    if(!trustedBinary(entry.fileName()) || !entry.open(QIODevice::ReadOnly) ||
+       entry.size()>32768 || !asset.open(QIODevice::ReadOnly))return false;
+    auto text=entry.readAll();
+    entry.close();
+    if(!text.startsWith("[Desktop Entry]\n") || !text.contains("\nName=UP\n") ||
+       text.count("\nIcon=")!=1 || data.contains(QRegularExpression("[\\x00-\\x1f]")))return false;
+    const auto start=text.indexOf("\nIcon=")+6;
+    const auto end=text.indexOf('\n',start);
+    if(end<start)return false;
+    const auto icon=text.mid(start,end-start);
+    static const QRegularExpression managed("/data/\\.up-[0-9a-f]{64}\\.png$");
+    const auto last=QString::fromUtf8(icon);
+    if(icon!="go-up-symbolic" && icon!="UP" && !managed.match(last).hasMatch() &&
+       !icon.endsWith("/data/launcher-icon.png"))return false;
+    const auto image=asset.readAll();
+    if(!image.startsWith("\x89PNG"))return false;
+    auto filename=[](const QByteArray& bytes){
+        return ".up-"+QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex())+".png";
+    };
+    const auto leaf=filename(image);
+    const auto target=QDir(data).filePath(leaf);
+    auto safeRead=[](const QString& name){
+        struct stat st{};
+        if(::lstat(QFile::encodeName(name),&st)!=0 || !S_ISREG(st.st_mode) ||
+           st.st_nlink!=1 || st.st_uid!=geteuid() || st.st_size>4194304)return QByteArray();
+        QFile file(name);
+        return file.open(QIODevice::ReadOnly)?file.read(4194305):QByteArray();
+    };
+    bool created=false;
+    if(enabled && safeRead(target)!=image){
+        QFile output(target);
+        if(!output.open(QIODevice::WriteOnly|QIODevice::NewOnly))return false;
+        if(output.write(image)!=image.size() || !output.flush()){
+            output.remove();
+            return false;
+        }
+        created=true;
+    }
+    auto desired=enabled?target.toUtf8():QByteArray("go-up-symbolic");
+    desired.replace("\\","\\\\");
+    if(icon!=desired){
+        text.replace(start,end-start,desired);
+        QSaveFile out(entry.fileName());
+        if(!out.open(QIODevice::WriteOnly) || out.write(text)!=text.size() ||
+           !out.setPermissions(QFile::ReadOwner|QFile::WriteOwner|QFile::ExeOwner) || !out.commit()){
+            if(created)QFile::remove(target);
+            return false;
+        }
+    }
+    if(managed.match(last).hasMatch() && icon!=desired){
+        const auto old=QFileInfo(last).fileName();
+        const auto oldPath=QDir(data).filePath(old);
+        const auto bytes=safeRead(oldPath);
+        if(old!=leaf || !enabled){
+            if(bytes.startsWith("\x89PNG") && filename(bytes)==old)QFile::remove(oldPath);
+        }
+    }
+    return true;
+#endif
+}
+
 bool ApplicationController::tunReady() const {
 #ifdef Q_OS_ANDROID
     return false;
@@ -289,7 +371,6 @@ void ApplicationController::setupTun(){
 
 void ApplicationController::forget(){
     if(busy()||isConnected()) return;
-    ++generation;
     cancelProbe();
     feeds.clear();
     local={};
@@ -359,6 +440,8 @@ void ApplicationController::fetchGroup(const QString& url,const QString& group,i
     }));
 #else
     QNetworkRequest req(u);
+    req.setRawHeader("User-Agent","UP/1.0");
+    req.setRawHeader("Accept","text/plain, application/json, application/yaml, */*;q=0.5");
     req.setAttribute(QNetworkRequest::CookieLoadControlAttribute,QNetworkRequest::Manual);
     req.setAttribute(QNetworkRequest::AuthenticationReuseAttribute,QNetworkRequest::Manual);
     req.setAttribute(QNetworkRequest::CacheSaveControlAttribute,false);
@@ -378,10 +461,16 @@ void ApplicationController::fetchGroup(const QString& url,const QString& group,i
     connect(reply,&QNetworkReply::readyRead,reply,[reply]{ if(reply->bytesAvailable()>limit) reply->abort(); });
     connect(reply,&QNetworkReply::finished,this,[this,reply]{
         reply->deleteLater();
-        if(reply->error()!=QNetworkReply::NoError || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200 || reply->bytesAvailable()>limit) return status("networkError");
+        const int http=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if(http==401 || http==403 || http==404 || http==410)return status("feedDenied");
+        if(http==429)return status("feedLimited");
+        if(reply->error()==QNetworkReply::SslHandshakeFailedError)return status("feedTls");
+        if(reply->error()!=QNetworkReply::NoError || http!=200 || reply->bytesAvailable()>limit)return status("networkError");
         auto data=reply->readAll();
         pendingInfo=feedHeaders(reply->rawHeader("profile-title"),reply->rawHeader("subscription-userinfo"),
                                 reply->rawHeader("announce"),reply->rawHeader("profile-update-interval"));
+        const auto start=data.left(256).trimmed().toLower();
+        if(start.startsWith("<!doctype html") || start.startsWith("<html"))return status("feedHtml");
         decodeInput(data);
     });
 #endif
@@ -391,13 +480,22 @@ void ApplicationController::importProfiles(const QString& text,bool jsonOnly){
     localImport=true;
     const auto data=text.trimmed().toUtf8();
     if(data.size()>4194304 || data.isEmpty() || data.contains('\0'))return status("badInput");
-    if(jsonOnly && QJsonDocument::fromJson(data).isNull())return status("badJson");
+    if(jsonOnly && QJsonDocument::fromJson(data).isNull()){
+        if(!data.startsWith('{') || !data.contains('\n'))return status("badJson");
+        for(qsizetype pos=0;pos<data.size();){
+            auto end=data.indexOf('\n',pos);
+            if(end<0)end=data.size();
+            const auto row=data.mid(pos,end-pos).trimmed();
+            if(!row.isEmpty() && !QJsonDocument::fromJson(row).isObject())return status("badJson");
+            pos=end+1;
+        }
+    }
     status("loading");
     decodeInput(data);
 }
 void ApplicationController::decodeInput(const QByteArray& data){
 #ifndef Q_OS_ANDROID
-        auto trimmed=data.trimmed();
+        const auto trimmed=subscriptions::SubscriptionParser::unpack(data);
         if(!trimmed.startsWith('{') && !trimmed.startsWith('[') &&
            (trimmed.startsWith("proxies:") || trimmed.contains("\nproxies:"))){
             auto *worker=new QProcess(this);
@@ -414,7 +512,7 @@ void ApplicationController::decodeInput(const QByteArray& data){
             });
             QTimer::singleShot(9000,worker,&QProcess::kill);
             worker->start();
-            worker->write(data);
+            worker->write(trimmed);
             worker->closeWriteChannel();
             return;
         }
@@ -487,7 +585,7 @@ void ApplicationController::parseSubscription(const QByteArray& payload){
             if(scheme=="trojan" && tls.isEmpty()) tls="tls";
             if(scheme=="ss"){
                 if(link.password().isEmpty() || link.hasQuery() ||
-                   !QStringList{"aes-128-gcm","aes-256-gcm","chacha20-ietf-poly1305"}.contains(link.userName()))continue;
+                   !subscriptions::validShadowsocks(link.userName(),link.password(QUrl::FullyDecoded)))continue;
                 tls="aead";
             }
             if(scheme=="vmess"){
@@ -512,7 +610,9 @@ void ApplicationController::parseSubscription(const QByteArray& payload){
                 const auto mode=query.queryItemValue("mode");
                 if(!mode.isEmpty() && !QStringList{"auto","packet-up","stream-up","stream-one"}.contains(mode))continue;
             }
-            if(scheme!="vmess" && scheme!="ss" && query.queryItemValue("encryption")!="" && query.queryItemValue("encryption")!="none")continue;
+            const auto encryption=query.queryItemValue("encryption",QUrl::FullyDecoded);
+            if(!encryption.isEmpty() && encryption!="none" && (scheme!="vless" ||
+               !QRegularExpression("^mlkem768x25519plus[.][a-zA-Z0-9._+-]{10,4096}$").match(encryption).hasMatch()))continue;
             if(route.title.isEmpty()) route.title=scheme.toUpper()+" "+QString::number(valid.routes.size()+1);
             route.title=QUrl::fromPercentEncoding(route.title.left(256).toUtf8()).simplified();
             route.title.remove(QRegularExpression(QStringLiteral("[\\p{Cc}\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}]")));
@@ -577,7 +677,6 @@ void ApplicationController::rebuild(){
     };
     for(const auto& f:feeds)append(f.id,f.doc);
     append("local",local);
-    ++generation;
     model.setFromSubscription(combined);
 }
 QVariantMap ApplicationController::groupInfo(const QString& id) const {
@@ -683,12 +782,41 @@ bool ApplicationController::checkIp(bool throughProxy){
 }
 
 void ApplicationController::cancelProbe(){
-    if(!pendingProbe)return;
-    auto *socket=pendingProbe.data();
-    pendingProbe=nullptr;
-    socket->abort();
-    socket->deleteLater();
+    ++probeEpoch;
+    queue.clear();
+    auto active=std::exchange(probes,{});
+    for(auto *socket:active){
+        socket->abort();
+        socket->deleteLater();
+    }
+    const auto pending=std::exchange(probing,{});
+    for(int row:pending){
+        model.updateLatency(QString::number(row+1),-1);
+        emit measured(row,-1);
+    }
+    if(!probeGroupId.isEmpty()){
+        probeGroupId.clear();
+        emit probeProgress();
+    }
 }
+
+void ApplicationController::probeGroup(const QString& group,int seconds){
+    if(group.isEmpty() || busy() || ipRunning || isConnected())return;
+    if(group==probeGroupId){cancelProbe();return;}
+    const auto info=groupInfo(group);
+    const int first=info.value("first").toInt();
+    const int count=info.value("count").toInt();
+    if(count<=0 || first<0 || first+count>model.rowCount())return;
+    cancelProbe();
+    probeGroupId=group;
+    probeTotal=count;
+    probeComplete=0;
+    probeTimeout=qBound(1,seconds,15)*1000;
+    for(int i=first;i<first+count;++i)queue.append(i);
+    emit probeProgress();
+    pumpProbes();
+}
+
 void ApplicationController::probe(int row,int seconds){
     if(busy() || ipRunning || row<0 || row>=model.rowCount()){emit measured(row,-2);return;}
     cancelProbe();
@@ -698,9 +826,24 @@ void ApplicationController::probe(int row,int seconds){
         if(!checkIp(true)){onlineProbe=-1;emit measured(row,-2);}
         return;
     }
-    auto raw=model.rawAt(row);
+    probeTimeout=qBound(1,seconds,15)*1000;
+    queue.append(row);
+    pumpProbes();
+}
+
+void ApplicationController::pumpProbes(){
+    while(!queue.isEmpty() && probes.size()<6){
+        const int row=queue.takeFirst();
+        probing.insert(row);
+        model.updateLatency(QString::number(row+1),-3);
+        beginProbe(row);
+    }
+}
+
+void ApplicationController::beginProbe(int row){
+    const auto raw=model.rawAt(row);
     QUrl url(raw);
-    if(url.scheme()=="hy2"){emit measured(row,-2);return;}
+    const bool quic=url.scheme()=="hy2";
     QString host=url.host();
     int port=url.port();
     if(url.scheme()=="vmess"){
@@ -709,26 +852,52 @@ void ApplicationController::probe(int row,int seconds){
         host=obj.value("add").toString();
         port=obj.value("port").toVariant().toInt();
     }
-    if(host.isEmpty()||port<1||port>65535){emit measured(row,-2);return;}
-    auto *socket=new QTcpSocket(this);
-    pendingProbe=socket;
+    QAbstractSocket *socket=quic?static_cast<QAbstractSocket*>(new QUdpSocket(this)):new QTcpSocket(this);
+    socket->setProxy(QNetworkProxy::NoProxy);
+    probes.insert(socket);
     QElapsedTimer clock;
     clock.start();
-    auto done=[this,socket,clock,row,epoch=generation](bool ok){
-        if(socket!=pendingProbe.data() || socket->property("done").toBool()) return;
-        socket->setProperty("done",true);
-        pendingProbe=nullptr;
-        if(epoch==generation){
-            const int ms=ok?qMax(1,int(clock.elapsed())):-2;
-            model.updateLatency(QString::number(row+1),ms);
-            emit measured(row,ms);
-        }
+    auto done=[this,socket,clock,row,epoch=probeEpoch](bool ok){
+        if(epoch!=probeEpoch || !probes.remove(socket))return;
+        probing.remove(row);
         socket->abort();
         socket->deleteLater();
+        const int ms=ok?qMax(1,int(clock.elapsed())):-2;
+        model.updateLatency(QString::number(row+1),ms);
+        emit measured(row,ms);
+        if(epoch!=probeEpoch || probeGroupId.isEmpty())return;
+        ++probeComplete;
+        if(probeComplete==probeTotal)probeGroupId.clear();
+        emit probeProgress();
+        if(!queue.isEmpty())QTimer::singleShot(0,this,[this,epoch]{
+            if(epoch==probeEpoch)pumpProbes();
+        });
     };
-    connect(socket,&QTcpSocket::connected,socket,[done]{done(true);});
-    connect(socket,&QTcpSocket::errorOccurred,socket,[done]{done(false);});
-    QTimer::singleShot(qBound(1,seconds,15)*1000,socket,[done]{done(false);});
+    if(host.isEmpty() || port<1 || port>65535){
+        QTimer::singleShot(0,socket,[done]{done(false);});
+        return;
+    }
+    if(quic){
+        // QUIC version negotiation without credentials
+        auto randomId=[]{
+            const quint64 value=QRandomGenerator::system()->generate64();
+            return QByteArray(reinterpret_cast<const char*>(&value),8);
+        };
+        auto dcid=randomId(),scid=randomId();
+        connect(socket,&QAbstractSocket::connected,socket,[socket,dcid,scid,done]{
+            QByteArray packet=QByteArray::fromHex("ca0a0a0a0a08")+dcid+char(8)+scid;
+            packet=packet.leftJustified(1200,'\0');
+            if(socket->write(packet)!=packet.size())done(false);
+        });
+        connect(socket,&QAbstractSocket::readyRead,socket,[socket,dcid,scid,done]{
+            const auto response=socket->read(4096);
+            const auto header=QByteArray::fromHex("0000000008")+scid+char(8)+dcid;
+            if(response.size()>=27 && (response.size()-23)%4==0 && (response.at(0)&0x80)
+               && response.mid(1,header.size())==header)done(true);
+        });
+    }else connect(socket,&QAbstractSocket::connected,socket,[done]{done(true);});
+    connect(socket,&QAbstractSocket::errorOccurred,socket,[done]{done(false);});
+    QTimer::singleShot(probeTimeout,socket,[done]{done(false);});
     socket->connectToHost(host,quint16(port));
 }
 void ApplicationController::startServer(int row,int port,const QString& mode,const QVariantMap& options){

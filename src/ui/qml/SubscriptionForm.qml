@@ -17,10 +17,12 @@ Rectangle {
     }
     property bool submitted:false
     property string qrHost:""
+    property string pastedBlock:""
     property string problem:""
     property bool editing:false
-    readonly property var kinds:["subscription","configs","json","qr","server"]
+    readonly property var kinds:["subscription","configs","json","qr","server","profileFile"]
     readonly property string kind:kinds[types.currentIndex]||"subscription"
+    readonly property bool fromFile:kind==="profileFile"
     readonly property bool manual:kind==="server"
     readonly property bool qr:kind==="qr"
     readonly property bool multiline:kind==="configs" || kind==="json"
@@ -36,7 +38,27 @@ Rectangle {
         NumberAnimation {target:sheet;property:"opacity";from:0;to:1;duration:140}
         NumberAnimation {target:box;property:"scale";from:.975;to:1;duration:190;easing.type:Easing.OutCubic}
     }
+    function pasteInput(){
+        const data=app.api.pasteProfile()
+        acceptInput(data)
+    }
+    function acceptInput(data){
+        if(!data){problem=app.t("badInput");return}
+        qrHost=""
+        submitted=false
+        problem=""
+        if(data.length>16384 || /[\r\n]/.test(data)){
+            pastedBlock=data
+            address.text=app.t("pastedBlock")
+        }else{
+            pastedBlock=""
+            address.text=data
+        }
+        address.selectAll()
+        address.forceActiveFocus()
+    }
     function clearInputs(){
+        pastedBlock=""
         qrHost=""
         address.clear()
         secret.clear()
@@ -76,42 +98,31 @@ Rectangle {
         sheet.focus=false
     }
     function scan(file){
-        qrHost=""
-        address.clear()
-        submitted=false
-        const data=app.api.readQr(file)
+        const imported=fromFile
+        const data=imported?app.api.readProfiles(file):app.api.readQr(file)
         if(!data){
-            problem=app.t("badQr")
+            problem=app.t(imported?"badFile":"badQr")
             return
         }
-        problem=""
-        if(app.api.subscriptionHost(data)){
-            qrHost=app.api.subscriptionHost(data)
-            if(!qrHost){
-                problem=app.t("badUrl")
-                return
-            }
-            types.currentIndex=0
-            address.text=data
-            save=false
-        }else if(data.indexOf("\n")>=0 || data.startsWith("{") || data.startsWith("[")){
-            types.currentIndex=data.startsWith("{") || data.startsWith("[")?2:1
-            editor.text=data
-        }else address.text=data
+        types.currentIndex=0
+        save=false
+        masked=true
+        acceptInput(data)
+        qrHost=app.api.subscriptionHost(data)
     }
     function submit(){
         if(!usable || app.locked)return
-        let data=multiline?editor.text:address.text
+        let data=multiline?editor.text:(pastedBlock||address.text)
         if(manual){
             data=app.api.serverLink({protocol:protocol,host:host.text,port:port.text,secret:secret.text,
                                       cipher:cipher.currentText,sni:sni.text,name:titleField.text})
             if(!data){problem=app.t("badInput");return}
         }
-        if(kind==="subscription" && !remote && data.includes("://") &&
-                !/^<?(ss|shadowsocks|trojan|vmess|vless|hy2|hysteria2|vpn):\/\//i.test(data.trim())){
+        if(kind==="subscription" && !remote && (/^<?https?:/i.test(data.trim()) || editing)){
             problem=app.t("badUrl")
             return
         }
+        if(remote && save && app.vault && !app.vault.ready && !vaultFields.submit())return
         submitted=true
         problem=""
         app.fetch(data,remote && save,titleField.text,conceal,true,remote?"subscription":kind==="json"?"json":"configs",editing?app.activeId:"")
@@ -119,8 +130,8 @@ Rectangle {
     MouseArea {anchors.fill:parent;onClicked:if(!sheet.app.api.busy)sheet.dismiss()}
     FileDialog {
         id:picker
-        title:sheet.app.t("selectQr")
-        nameFilters:["PNG, JPEG (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)"]
+        title:sheet.app.t(sheet.fromFile?"selectFile":"selectQr")
+        nameFilters:sheet.fromFile?["UP (*.txt *.conf *.json *.jsonl *.yaml *.yml *.b64 *.list)","(*)"]:["PNG, JPEG (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG)"]
         options:sheet.app.mobile?0:FileDialog.DontUseNativeDialog
         onAccepted:sheet.scan(selectedFile)
     }
@@ -214,14 +225,14 @@ Rectangle {
                 Caption {text:sheet.app.t("type");Layout.topMargin:6}
                 Select {
                     id:types
-                    model:sheet.kinds.map(k=>sheet.app.t(k))
+                    model:sheet.kinds.map(k=>sheet.app.t(k==="subscription" && !sheet.editing?"auto":k))
                     enabled:!sheet.app.api.busy
                     onActivated:{
                         sheet.clearInputs()
                         sheet.editing=false
                         if(sheet.multiline)editor.forceActiveFocus()
                         else if(sheet.manual)host.forceActiveFocus()
-                        else if(!sheet.qr)address.forceActiveFocus()
+                        else if(!sheet.qr && !sheet.fromFile)address.forceActiveFocus()
                     }
                 }
                 ColumnLayout {
@@ -241,7 +252,7 @@ Rectangle {
                         Field {id:port;Layout.fillWidth:false;Layout.preferredWidth:78;maximumLength:5;validator:IntValidator {bottom:1;top:65535}
                         inputMethodHints:Qt.ImhDigitsOnly}
                     }
-                    Select {id:cipher;visible:sheet.protocol==="ss";model:["aes-128-gcm","aes-256-gcm","chacha20-ietf-poly1305"]}
+                    Select {id:cipher;visible:sheet.protocol==="ss";model:["aes-128-gcm","aes-256-gcm","chacha20-ietf-poly1305","2022-blake3-aes-128-gcm","2022-blake3-aes-256-gcm","2022-blake3-chacha20-poly1305"]}
                     Field {id:sni;visible:sheet.protocol!=="ss";maximumLength:253;placeholderText:"TLS   /   SNI"}
                     Field {
                         id:secret
@@ -255,19 +266,35 @@ Rectangle {
                     app:sheet.app
                     Layout.fillWidth:true
                     implicitHeight:44
-                    visible:sheet.qr
-                    text:app.t("selectQr")
+                    visible:sheet.qr || sheet.fromFile
+                    text:app.t(sheet.fromFile?"selectFile":"selectQr")
                     onClicked:picker.open()
                 }
                 Caption {visible:sheet.kind==="subscription";text:sheet.app.t("subUrl")}
-                Field {
-                    id:address
-                    visible:sheet.kind==="subscription" || (sheet.qr && !!text)
-                    readOnly:sheet.qr
-                    onTextEdited:sheet.qrHost=""
-                    maximumLength:524288
-                    echoMode:sheet.masked?TextInput.Password:TextInput.Normal
-                    onAccepted:sheet.submit()
+                RowLayout {
+                    Layout.fillWidth:true
+                    visible:sheet.kind==="subscription" || (sheet.qr && !!address.text)
+                    Field {
+                        id:address
+                        readOnly:sheet.qr
+                        onTextEdited:{sheet.qrHost="";sheet.pastedBlock="";sheet.problem=""}
+                        maximumLength:524288
+                        placeholderText:"https://   vless://   vpn://   JSON"
+                        echoMode:sheet.masked && !sheet.pastedBlock?TextInput.Password:TextInput.Normal
+                        onAccepted:sheet.submit()
+                        Keys.onPressed:function(event){
+                            if(!sheet.qr && event.matches(StandardKey.Paste)){
+                                event.accepted=true
+                                sheet.pasteInput()
+                            }
+                        }
+                    }
+                    UpButton {
+                        app:sheet.app
+                        visible:!sheet.qr
+                        text:app.t("paste")
+                        onClicked:sheet.pasteInput()
+                    }
                 }
                 Caption {
                     visible:sheet.remote && (!!sheet.qrHost || !/^https:/i.test(address.text))
@@ -298,8 +325,14 @@ Rectangle {
                     spacing:0
                     Layout.fillWidth:true
                     OptionRow {app:sheet.app;color:app.rowBg;label:app.t("hideDetails");kind:"switch";checked:sheet.conceal;onFlipped:function(v){sheet.conceal=v}}
-                    OptionRow {visible:!sheet.multiline;app:sheet.app;color:app.rowBg;label:app.t(sheet.manual?"maskSecret":"mask");kind:"switch";checked:sheet.masked;onFlipped:function(v){sheet.masked=v}}
-                    OptionRow {visible:sheet.remote;app:sheet.app;color:app.rowBg;label:app.t("remember");kind:"switch";checked:sheet.save;onFlipped:function(v){sheet.save=v}}
+                    OptionRow {visible:!sheet.fromFile && !sheet.multiline && !sheet.pastedBlock;app:sheet.app;color:app.rowBg;label:app.t(sheet.manual?"maskSecret":"mask");kind:"switch";checked:sheet.masked;onFlipped:function(v){sheet.masked=v}}
+                    OptionRow {visible:sheet.remote;app:sheet.app;color:app.rowBg;label:app.t(app.vault?"vaultRemember":"remember");kind:"switch";checked:sheet.save;onFlipped:function(v){sheet.save=v}}
+                }
+                VaultFields {
+                    id:vaultFields
+                    app:sheet.app
+                    visible:sheet.remote && sheet.save && !!app.vault && !app.vault.ready
+                    onAccepted:sheet.submit()
                 }
                 Word {
                     Layout.fillWidth:true
@@ -313,6 +346,7 @@ Rectangle {
                     Layout.topMargin:10
                     Layout.alignment:Qt.AlignRight
                     primary:true
+                    visible:!sheet.fromFile && !sheet.qr
                     text:app.t(sheet.editing && sheet.remote?"save":"submit")
                     enabled:sheet.usable && !app.locked
                     onClicked:sheet.submit()

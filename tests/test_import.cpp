@@ -9,9 +9,13 @@
 #include <QEventLoop>
 #include <QTimer>
 #include <QTcpServer>
+#include <QUdpSocket>
+#include <QNetworkDatagram>
 #include <QSslCertificate>
 #include <QSslConfiguration>
 
+#include <QFile>
+#include <QTemporaryDir>
 #define CHECK_UP(v) do { if(!(v)){qCritical()<<"Import test failed at"<<__LINE__; std::exit(1);} } while(false)
 
 static QString vpn(const QByteArray& json){
@@ -36,7 +40,7 @@ static void checkTransport(int port,const QString& cert){
     };
     {
         up::app::ApplicationController untrusted;
-        fetch(untrusted,"/unknown","networkError");
+        fetch(untrusted,"/unknown","feedTls");
         CHECK_UP(untrusted.serversModel()->rowCount()==0);
     }
     const auto certificates=QSslCertificate::fromPath(cert);
@@ -51,6 +55,9 @@ static void checkTransport(int port,const QString& cert){
     fetch(client,"/same","idle");
     fetch(client,"/cross","networkError");
     fetch(client,"/long","networkError");
+    fetch(client,"/expired","feedDenied");
+    fetch(client,"/limited","feedLimited");
+    fetch(client,"/html","feedHtml");
     CHECK_UP(client.serversModel()->rowCount()==2);
     const auto feed=client.groupInfo("1");
     CHECK_UP(feed["title"]=="Test Feed" && feed["notice"]=="Safe text");
@@ -62,6 +69,21 @@ static void checkTransport(int port,const QString& cert){
     client.sortNames(true);
     client.search("demo");
     CHECK_UP(client.serversModel()->rowCount()==2);
+    fetch(client,"/latency","idle","3");
+    CHECK_UP(client.groupInfo("3")["count"].toInt()==10);
+    QEventLoop probes;
+    QSet<int> measured;
+    auto c=QObject::connect(&client,&up::app::ApplicationController::measured,&probes,[&](int row,int ms){
+        CHECK_UP(row>=2 && row<12 && ms>0);
+        measured.insert(row);
+        if(measured.size()==10)probes.quit();
+    });
+    QTimer::singleShot(4000,&probes,&QEventLoop::quit);
+    client.probeGroup("3",2);
+    if(measured.size()<10)probes.exec();
+    CHECK_UP(measured.size()==10 && client.probingGroup().isEmpty());
+    QObject::disconnect(c);
+    CHECK_UP(client.removeGroup("3"));
     CHECK_UP(client.removeGroup("1") && client.nodeCount()==2);
     CHECK_UP(client.groupInfo("local")["count"].toInt()==1);
     CHECK_UP(client.removeNode(0) && client.nodeCount()==1);
@@ -77,12 +99,64 @@ int main(int argc,char** argv){
         return 0;
     }
     up::app::ApplicationController api;
+    {
+        up::app::ApplicationController extra;
+        const QByteArray link="https://example.org/export?id=a";
+        auto wrap=[](const QByteArray &uri){
+            return "sub://"+QString::fromLatin1(uri.toBase64(QByteArray::Base64UrlEncoding|QByteArray::OmitTrailingEquals))+"#Test";
+        };
+        CHECK_UP(extra.subscriptionUrl(wrap(link))==QString::fromLatin1(link));
+        CHECK_UP(extra.subscriptionUrl(wrap("http://example.org")).isEmpty());
+        QTemporaryDir tmp;
+        CHECK_UP(tmp.isValid());
+        QFile file(tmp.filePath("profiles.jsonl"));
+        const QUrl local=QUrl::fromLocalFile(file.fileName());
+        CHECK_UP(file.open(QIODevice::WriteOnly));
+        file.write("\xef\xbb\xbf");
+        file.write(R"({"uri":"trojan://demo@example.org:443"}
+{"add":"example.org","id":"demo","port":443,"tls":"tls","net":"tcp"}
+)");
+        file.close();
+        const auto text=extra.readProfiles(local);
+        CHECK_UP(text.startsWith("{"));
+        extra.importProfiles(text,true);
+        CHECK_UP(extra.nodeCount()==2);
+        extra.forget();
+        extra.importProfiles(text+"bad",true);
+        CHECK_UP(extra.nodeCount()==0);
+        CHECK_UP(extra.readProfiles(QUrl("https://example.org/list")).isEmpty());
+#ifndef Q_OS_WIN
+        CHECK_UP(file.link(tmp.filePath("link")));
+        CHECK_UP(extra.readProfiles(QUrl::fromLocalFile(tmp.filePath("link"))).isEmpty());
+#endif
+        CHECK_UP(file.resize(4194305) && extra.readProfiles(local).isEmpty());
+        CHECK_UP(file.open(QIODevice::WriteOnly|QIODevice::Truncate));
+        file.write("\xff");
+        file.close();
+        CHECK_UP(extra.readProfiles(local).isEmpty());
+        extra.importProfiles(R"({"version":1,"servers":[{"server":"example.org","server_port":8443,"method":"aes-256-gcm","password":"demo","remarks":"SIP008"}]})",true);
+        CHECK_UP(extra.nodeCount()==1);
+        extra.forget();
+        const QString key=QString::fromLatin1(QByteArray(16,'x').toBase64());
+        const QString method="ss://2022-blake3-aes-128-gcm:";
+        extra.importProfiles(method+"bad@example.org:443",false);
+        CHECK_UP(extra.nodeCount()==0);
+        extra.importProfiles(method+key+"@example.org:443",false);
+        CHECK_UP(extra.nodeCount()==1);
+        extra.forget();
+        for(const QString opt:QStringList{"verify=false","insecureSkipVerify=1","tls_verify=0"}){
+            extra.importProfiles("trojan://demo@example.org:443?"+opt,false);
+            CHECK_UP(extra.nodeCount()==0);
+        }
+        extra.importProfiles("trojan%3A%2F%2Fdemo%40example.org%3A443",false);
+        CHECK_UP(extra.nodeCount()==1);
+    }
     CHECK_UP(api.subscriptionHost("https://example.org:443/key?token=demo")=="example.org:443");
     CHECK_UP(api.subscriptionHost("https://pass@example.org/key").isEmpty());
     CHECK_UP(api.subscriptionHost("http://example.org").isEmpty());
     CHECK_UP(api.subscriptionHost("https://example.org:0/path").isEmpty());
     CHECK_UP(api.subscriptionHost("https://example.org/\nnext").isEmpty());
-    for(const QString prefix:QStringList{"clash://install-config?url=","clashmeta://install-config?url=",
+    for(const QString prefix:QStringList{"clash-verge://install-config?url=","v2rayn://install-config?url=","clash://install-config?url=","clashmeta://install-config?url=",
                    "hiddify://import/","happ://add/","v2rayng://install-config?url=","sing-box://import-remote-profile?url="}){
         CHECK_UP(api.subscriptionUrl(prefix+"https%3A%2F%2Fexample.org%2Fa%3Fv%3D1%26k%3D2")=="https://example.org/a?v=1&k=2");
         CHECK_UP(api.subscriptionUrl(prefix+"http%3A%2F%2Fexample.org%2Fa").isEmpty());
@@ -111,6 +185,41 @@ int main(int argc,char** argv){
     api.probe(0,2);
     if(delay==-1)loop.exec();
     CHECK_UP(delay>0);
+    QObject::disconnect(&api,nullptr,&loop,nullptr);
+    QUdpSocket responder;
+    CHECK_UP(responder.bind(QHostAddress::LocalHost,0));
+    QObject::connect(&responder,&QUdpSocket::readyRead,&loop,[&]{
+        const auto packet=responder.receiveDatagram();
+        const auto body=packet.data();
+        CHECK_UP(body.size()==1200 && !body.contains("demo"));
+        const auto reply=QByteArray::fromHex("c00000000008")+body.mid(15,8)+char(8)+body.mid(6,8)+QByteArray::fromHex("00000001");
+        responder.writeDatagram(packet.makeReply(reply));
+    });
+    api.importProfiles(QString("hy2://demo@127.0.0.1:%1").arg(responder.localPort()),false);
+    QSet<int> rows;
+    auto result=QObject::connect(&api,&up::app::ApplicationController::measured,&loop,[&](int row,int ms){
+        CHECK_UP(ms>0);
+        rows.insert(row);
+        if(rows.size()==2)loop.quit();
+    });
+    api.probeGroup("local",1);
+    if(rows.size()!=2)loop.exec();
+    CHECK_UP(rows.size()==2 && api.probingGroup().isEmpty());
+    QObject::disconnect(result);
+    api.probeGroup("local",2);
+    api.probeGroup("local",2);
+    CHECK_UP(api.probingGroup().isEmpty());
+    api.forget();
+    CHECK_UP(api.subscriptionUrl("<https://example.org/export>")=="https://example.org/export");
+    CHECK_UP(api.subscriptionUrl("clashverge://install-config?url=https%3A%2F%2Fexample.org%2Fa")=="https://example.org/a");
+    api.importProfiles("vmess://demo@example.org:443?security=tls&type=ws&path=%2Fx",false);
+    CHECK_UP(api.nodeCount()==1);
+    api.importProfiles("trojan://demo@example.org?network=WebSocket&server_name=test.example",false);
+    CHECK_UP(api.nodeCount()==2);
+    api.importProfiles(R"({"configs":[{"link":"trojan://a@example.org:443"},{"uri":"trojan://b@example.org:443"}]})",true);
+    CHECK_UP(api.nodeCount()==4);
+    api.importProfiles(R"({"outbounds":[{"protocol":"trojan","settings":{"servers":[{"address":"a.example.org","port":443,"password":"a"},{"address":"b.example.org","port":443,"password":"b"}]},"streamSettings":{"security":"tls"}}]})",true);
+    CHECK_UP(api.nodeCount()==6);
     api.forget();
     CHECK_UP(api.sessionPassword().size()==32);
     CHECK_UP(api.sessionPassword()!=up::app::ApplicationController().sessionPassword());

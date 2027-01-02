@@ -18,10 +18,15 @@ QByteArray decode(QByteArray input) {
     return QByteArray::fromBase64(input,QByteArray::AbortOnBase64DecodingErrors);
 }
 QByteArray unwrap(QByteArray data){
+    if(data.size()>4194304)return {};
+    data=data.trimmed();
     if(data.startsWith("\xef\xbb\xbf")) data.remove(0,3);
     data=data.trimmed();
     if(!data.startsWith('{') && !data.startsWith('[') && !data.contains("://")){
-        const auto plain=decode(data).trimmed();
+        auto plain=decode(data).trimmed();
+        if(plain.startsWith("\xef\xbb\xbf"))plain.remove(0,3);
+        plain=plain.trimmed();
+        if(plain.startsWith("proxies:") || plain.contains("\nproxies:"))return plain;
         if(plain.startsWith('{') || plain.startsWith('[') || plain.contains("://")) return plain;
     }
     return data;
@@ -37,33 +42,59 @@ QString b64(const QString& text){
 }
 QString canonicalLink(const QString& uri){
     const auto scheme=uri.section("://",0,0).toLower();
-    if(scheme!="trojan" && scheme!="vless" && scheme!="hy2")return uri;
+    const bool directVm=scheme=="vmess" && uri.section('#',0,0).contains('@');
+    if(!directVm && scheme!="trojan" && scheme!="vless" && scheme!="hy2")return uri;
     QUrl link(uri);
     if(!link.isValid() || link.host().isEmpty())return {};
     bool changed=false;
-    if(scheme=="hy2" && link.port()==-1){link.setPort(443);changed=true;}
+    if(link.port()==-1){link.setPort(443);changed=true;}
     const QUrlQuery original(link);
     if(original.queryItems().size()>64)return {};
     QUrlQuery converted;
     for(const auto& item:original.queryItems(QUrl::FullyEncoded)){
         auto key=item.first;
         auto value=item.second;
-        if(key=="peer" || key=="serverName" || key=="servername")key="sni";
+        const auto normalized=optionKey(key);
+        if(normalized=="peer" || normalized=="servername" || normalized=="sni")key="sni";
+        if(normalized=="allowinsecure")key="allowInsecure";
         if(scheme!="hy2"){
-            if(key=="network")key="type";
-            if(key=="publicKey")key="pbk";
-            if(key=="shortId")key="sid";
-            if(key=="fingerprint")key="fp";
-            if(key=="service_name")key="serviceName";
+            static const QMap<QString,QString> aliases{
+                {"network","type"},{"net","type"},{"type","type"},{"publickey","pbk"},
+                {"shortid","sid"},{"fingerprint","fp"},{"servicename","serviceName"},
+                {"spiderx","spx"},{"security","security"},{"tls","security"},{"alpn","alpn"},
+                {"pbk","pbk"},{"sid","sid"},{"flow","flow"},{"fp","fp"},{"host","host"},
+                {"path","path"},{"encryption","encryption"},{"authority","authority"}
+            };
+            key=aliases.value(normalized,key);
             if(key=="type"){
                 value=value.toLower();
                 if(value=="websocket")value="ws";
                 if(value=="splithttp")value="xhttp";
             }
-            if(key=="security")value=value.toLower();
+            if(key=="security"){
+                value=value.toLower();
+                if(value=="true" || value=="1")value="tls";
+            }
         }
         changed|=item.first!=key || item.second!=value;
         converted.addQueryItem(key,value);
+    }
+    if(directVm){
+        if(!link.password().isEmpty() || link.userName().isEmpty())return {};
+        Obj vm{{"add",link.host()},{"port",link.port()},{"id",link.userName(QUrl::FullyDecoded)}};
+        QSet<QString> seen;
+        for(const auto& item:converted.queryItems(QUrl::FullyDecoded)){
+            auto key=item.first;
+            if(key=="type")key="net";
+            if(key=="security")key="tls";
+            if(!QStringList{"net","tls","sni","fp","alpn","path","host","serviceName","authority","mode","scy"}.contains(key)
+               || seen.contains(key))return {};
+            seen.insert(key);
+            vm.insert(key,item.second);
+        }
+        if(field(vm,"tls")!="tls")return {};
+        if(vm.contains("serviceName"))vm.insert("path",vm.value("serviceName"));
+        return "vmess://"+b64(QString::fromUtf8(QJsonDocument(vm).toJson(QJsonDocument::Compact)));
     }
     if(!changed)return uri;
     link.setQuery(converted);
@@ -83,10 +114,10 @@ QString ssLink(QString uri){
         user=QUrl::fromPercentEncoding(user.toUtf8());
         if(!user.contains(':'))user=QString::fromUtf8(decode(user.toUtf8()));
     }
-    const auto method=user.section(':',0,0);
+    auto method=user.section(':',0,0);
+    if(method=="chacha20-poly1305")method="chacha20-ietf-poly1305";
     const auto password=user.section(':',1);
-    if(!QStringList{"aes-128-gcm","aes-256-gcm","chacha20-ietf-poly1305"}.contains(method) ||
-       password.isEmpty() || password.contains(QChar(u'\0')))return {};
+    if(!validShadowsocks(method,password))return {};
     auto endpoint=body.mid(split+1);
     if(endpoint.endsWith('/'))endpoint.chop(1);
     if(endpoint.contains('/')||endpoint.contains('?')||endpoint.contains('#'))return {};
@@ -96,10 +127,16 @@ QString ssLink(QString uri){
 // Import connection fields only
 QString fromObject(const Obj& obj){
     if(!allowedOptions(obj))return {};
-    if(obj.contains("uri"))return field(obj,"uri");
+    for(const auto key:{"uri","link","url","rawUriOrJson"}){
+        if(field(obj,key).contains("://"))return field(obj,key);
+    }
+    if(obj.contains("add") && obj.contains("id") && obj.contains("port") && field(obj,"tls")=="tls")
+        return "vmess://"+b64(QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)));
     const bool xray=obj.contains("protocol");
     const bool clash=obj.contains("cipher") || obj.contains("port");
     auto proto=field(obj,xray?"protocol":"type").toLower();
+    if(proto.isEmpty() && obj.contains("server") && obj.contains("server_port") &&
+       obj.contains("method") && obj.contains("password"))proto="ss";
     if(proto=="shadowsocks")proto="ss";
     if(proto=="hysteria2" || proto=="hy2" || (proto=="hysteria" && xray)){
         const auto peer=xray?obj.value("settings").toObject():obj;
@@ -146,7 +183,7 @@ QString fromObject(const Obj& obj){
     if(!address.isValid()||address.host().isEmpty())return {};
     const auto endpoint=address.authority(QUrl::FullyEncoded);
     if(obj.contains("proxySettings") || stream.contains("sockopt") ||
-       (proto=="vless" && user.contains("encryption") && field(user,"encryption")!="none"))return {};
+       (proto=="vless" && user.contains("encryption") && !user.value("encryption").isString()))return {};
     if(proto=="ss"){
         if(enabled(tls,"enabled") || enabled(obj,"tls") || !transport.isEmpty() ||
            (!field(stream,"security").isEmpty() && field(stream,"security")!="none"))return {};
@@ -155,6 +192,8 @@ QString fromObject(const Obj& obj){
     }
     auto net=field(xray?stream:clash?obj:transport,(!xray&&!clash)?"type":"network");
     if(net.isEmpty())net="tcp";
+    if(net=="websocket")net="ws";
+    if(net=="splithttp")net="xhttp";
     auto reality=clash?obj.value("reality-opts").toObject():tls.value("reality").toObject();
     auto security=field(stream,"security");
     if(!xray){
@@ -168,6 +207,17 @@ QString fromObject(const Obj& obj){
     if(clash && !xray)sni=field(obj,obj.contains("servername")?"servername":"sni");
     if(xray)transport=stream.value(net+"Settings").toObject();
     else if(clash)transport=obj.value(net+"-opts").toObject();
+    if(net=="xhttp" && transport.isEmpty())transport=stream.value("splithttpSettings").toObject();
+    const auto alpnValue=(clash && !xray?obj:tls).value("alpn");
+    QString alpn=alpnValue.toString();
+    if(alpnValue.isArray()){
+        QStringList items;
+        for(const auto& value:alpnValue.toArray()){
+            if(!value.isString())return {};
+            items.append(value.toString());
+        }
+        alpn=items.join(',');
+    }
     if(transport.contains("extra") || transport.contains("downloadSettings"))return {};
     auto path=field(transport,"path");
     auto header=field(transport,"host");
@@ -176,12 +226,18 @@ QString fromObject(const Obj& obj){
     if(proto=="vmess"){
         if(security!="tls")return {};
         Obj vm{{"add",host},{"port",port},{"id",secret},{"net",net},{"tls",security},{"sni",sni},
-               {"host",header},{"path",path},{"fp",fp}};
+               {"host",header},{"path",path},{"fp",fp},{"alpn",alpn},{"authority",field(transport,"authority")}};
         return "vmess://"+b64(QString::fromUtf8(QJsonDocument(vm).toJson(QJsonDocument::Compact)));
     }
     QStringList params;
     auto put=[&](QString key,QString value){if(!value.isEmpty())params.append(key+"="+encode(value));};
     put("security",security);put("type",net);put("sni",sni);put("fp",fp);
+    if(proto=="vless")put("encryption",field(user,"encryption"));
+    if(security=="tls")put("alpn",alpn);
+    if(net=="grpc"){
+        put("authority",field(transport,"authority"));
+        if(enabled(transport,"multiMode"))put("mode","multi");
+    }
     put("host",header);put("flow",field(user,"flow"));
     put(net=="grpc"?"serviceName":"path",path);
     if(net=="xhttp")put("mode",field(transport,"mode"));
@@ -190,10 +246,15 @@ QString fromObject(const Obj& obj){
         if(xray && key.isEmpty())key=field(tls,"password");
         if(key.isEmpty())return {};
         put("pbk",key);
+        if(xray)put("spx",field(tls,"spiderX"));
         put("sid",xray?field(tls,"shortId"):field(reality,clash?"short-id":"short_id"));
     }
     return proto+"://"+encode(secret)+"@"+endpoint+"?"+params.join('&');
 }
+}
+
+QByteArray SubscriptionParser::unpack(const QByteArray& data){
+    return unwrap(data);
 }
 
 SubscriptionFormat SubscriptionParser::detectFormat(const QByteArray& payload){
@@ -217,9 +278,16 @@ bool SubscriptionParser::parse(const QByteArray& payload,SubscriptionDocument* o
     auto add=[&](QString uri,QString title={}){
         uri=uri.trimmed();
         if(uri.startsWith('<') && uri.endsWith('>'))uri=uri.mid(1,uri.size()-2).trimmed();
-        if(uri.startsWith("shadowsocks://",Qt::CaseInsensitive))uri="ss://"+uri.mid(14);
-        if(uri.size()>16384 || !uri.contains("://") || result.routes.size()>=3000)return;
+        if(uri.startsWith("ss%3a%2f%2f",Qt::CaseInsensitive) || uri.startsWith("trojan%3a%2f%2f",Qt::CaseInsensitive)
+            || uri.startsWith("vless%3a%2f%2f",Qt::CaseInsensitive) || uri.startsWith("vmess%3a%2f%2f",Qt::CaseInsensitive)
+            || uri.startsWith("hy2%3a%2f%2f",Qt::CaseInsensitive))uri=QUrl::fromPercentEncoding(uri.toUtf8());
         if(uri.startsWith("hysteria2://",Qt::CaseInsensitive))uri="hy2://"+uri.mid(12);
+        if(uri.startsWith("shadowsocks://",Qt::CaseInsensitive))uri="ss://"+uri.mid(14);
+        if(uri.startsWith("vmess://",Qt::CaseInsensitive) && !uri.section('#',0,0).contains('@')){
+            const auto body=uri.mid(8).section('#',0,0);
+            if(body.contains('%'))uri="vmess://"+QUrl::fromPercentEncoding(body.toUtf8())+(uri.contains('#')?"#"+uri.section('#',1):"");
+        }
+        if(uri.size()>16384 || !uri.contains("://") || result.routes.size()>=3000)return;
         if(!QStringList{"ss","vmess","vless","trojan","hy2"}.contains(uri.section("://",0,0).toLower()))return;
         if(uri.contains(QChar(u'\0')) || uri.contains('\n') || uri.contains('\r'))return;
         if(title.isEmpty())title=uri.section('#',1);
@@ -237,15 +305,31 @@ bool SubscriptionParser::parse(const QByteArray& payload,SubscriptionDocument* o
             if(value.isString())return add(value.toString());
             const auto o=value.toObject();
             auto title=field(o,"name");
+            if(title.isEmpty())title=field(o,"remarks");
             if(title.isEmpty())title=field(o,"tag");
-            add(fromObject(o),title.isEmpty()?fallback:title);
+            if(title.isEmpty())title=fallback;
+            const auto settings=o.value("settings").toObject();
+            for(auto key:{"vnext","servers"}){
+                const auto peers=settings.value(key).toArray();
+                if(peers.isEmpty())continue;
+                for(const auto& peer:peers){
+                    if(!peer.isObject() || result.routes.size()>=3000)break;
+                    auto one=settings;
+                    one.insert(key,QJsonArray{peer});
+                    auto route=o;
+                    route.insert("settings",one);
+                    add(fromObject(route),title);
+                }
+                return;
+            }
+            add(fromObject(o),title);
         };
         for(const auto& v:items){
             if(result.routes.size()>=3000)break;
             item(v);
             const auto o=v.toObject();
             const auto fallback=field(o,"remarks").left(256);
-            for(auto key:{"outbounds","proxies","routes","servers","links"}){
+            for(auto key:{"outbounds","proxies","routes","servers","links","configs","data","profiles"}){
                 const auto nodes=o.value(key).toArray();
                 for(const auto& node:nodes){
                     if(result.routes.size()>=3000)break;
@@ -257,7 +341,20 @@ bool SubscriptionParser::parse(const QByteArray& payload,SubscriptionDocument* o
     if(!data.isValidUtf8())return false;
     if(data.startsWith('{') || data.startsWith('[')){
         const auto doc=QJsonDocument::fromJson(data);
-        consume(doc.isArray()?doc.array():QJsonArray{doc.object()});
+        if(doc.isNull()){
+            QJsonArray rows;
+            for(qsizetype pos=0;pos<data.size();){
+                auto end=data.indexOf('\n',pos);
+                if(end<0)end=data.size();
+                const auto line=data.mid(pos,end-pos).trimmed();
+                pos=end+1;
+                if(line.isEmpty())continue;
+                const auto record=QJsonDocument::fromJson(line);
+                if(!record.isObject() || rows.size()>=3000)return false;
+                rows.append(record.object());
+            }
+            consume(rows);
+        }else consume(doc.isArray()?doc.array():QJsonArray{doc.object()});
     }else{
         int wrappers=0;
         for(qsizetype pos=0;pos<data.size() && result.routes.size()<3000;){

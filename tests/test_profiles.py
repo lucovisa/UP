@@ -1,4 +1,7 @@
 import json
+import errno
+import subprocess
+import base64
 from pathlib import Path
 import stat
 import sys
@@ -13,6 +16,49 @@ binary=Path(sys.argv.pop(1)).resolve() if len(sys.argv)>1 else None
 
 
 class ProfileTests(unittest.TestCase):
+    def test_modern_shadowsocks(self):
+        for method,size in [('aes-128-gcm',16),('aes-256-gcm',32),('chacha20-poly1305',32)]:
+            link='ss://2022-blake3-'+method+':{}@127.0.0.1:443'
+            key=base64.b64encode(bytes(range(size))).decode()
+            cfg=engine.profile(link.format(key),10808)
+            if binary:
+                engine.checked_config(binary,cfg)
+            for bad in (key[:-1], 'bad', base64.b64encode(b'wrong').decode()):
+                with self.assertRaises(ValueError):
+                    engine.profile(link.format(bad),10808)
+
+    def test_insecure_tls_aliases(self):
+        for option in ('verify=false','tls_verify=0','insecureSkipVerify=yes','skip-certificate-verification=1'):
+            with self.assertRaises(ValueError):
+                engine.profile('trojan://demo@example.org:443?'+option,10808)
+
+    def test_grpc_and_alpn(self):
+        uri='vless://demo@127.0.0.1:443?security=tls&type=grpc&serviceName=edge&authority=example.org&mode=multi&alpn=h2%2Chttp%2F1.1'
+        cfg=engine.profile(uri,10808)
+        stream=cfg['outbounds'][0]['streamSettings']
+        self.assertEqual(stream['grpcSettings'],dict(serviceName='edge',authority='example.org',multiMode=True))
+        self.assertEqual(stream['tlsSettings']['alpn'],['h2','http/1.1'])
+        if binary:
+            engine.checked_config(binary,cfg)
+
+    def test_reality_transport(self):
+        key=base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip('=')
+        uri='vless://demo@127.0.0.1:443?security=reality&sni=example.org&pbk='+key+'&sid=32ab&spx=%2Fedge'
+        for net in ('tcp','grpc','xhttp','raw'):
+            cfg=engine.profile(uri+'&type='+net,10808)
+            stream=cfg['outbounds'][0]['streamSettings']
+            self.assertEqual(stream['realitySettings']['spiderX'],'/edge')
+            if binary:
+                engine.checked_config(binary,cfg)
+        self.assertEqual(engine.start(dict(uri=uri+'&type=ws',port=10808)),12)
+        self.assertEqual(engine.start(dict(uri=uri.replace('32ab','32abc'),port=10808)),13)
+
+    def test_error_codes(self):
+        for error,code in [(PermissionError(),8),(BlockingIOError(),10),
+                           (OSError(errno.EADDRINUSE,'test'),7),(subprocess.TimeoutExpired('xray',1),11)]:
+            with patch.object(engine,'serve',side_effect=error):
+                self.assertEqual(engine.start({}),code)
+
     def test_httpupgrade(self):
         for proto in ('trojan','vless'):
             config=engine.profile(proto+'://abc@example.org:443?security=tls&type=httpupgrade&host=test.example&path=%2Fedge',10808)

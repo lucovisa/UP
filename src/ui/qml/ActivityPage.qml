@@ -21,7 +21,7 @@ Item {
         return n.toFixed(1)+" "+["B","KiB","MiB","GiB"][unit]
     }
     function logText(){
-        if(summary)return "UP "+app.buildTag+"\n"+app.device+"\n"+app.modeLabel+"\n"+app.t(app.api.state)+"\n"+app.elapsed+"\n"+app.t("ping")+"   "+(app.ms(app.latency)||"—")
+        if(summary)return "UP "+app.buildTag+"\n"+app.device+"\n"+app.modeLabel+"\n"+(app.api.state==="portBusy"?app.notice:app.t(app.api.state))+"\n"+app.elapsed+"\n"+app.t("ping")+"   "+(app.ms(app.latency)||"—")
         return app.events.filter(function(e){
             const privateEvent=e.group==="settings" || e.group==="address"
             return privateEvent?page.privateView:!page.privateView && (filter==="main" || filter===e.group)

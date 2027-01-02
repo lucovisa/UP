@@ -20,6 +20,7 @@
 #include <QLocale>
 #if !defined(Q_OS_ANDROID)
 #include "app/ModLoader.hpp"
+#include "app/FeedVault.hpp"
 #include <QSaveFile>
 #include <sys/stat.h>
 #include <sys/resource.h>
@@ -233,11 +234,13 @@ int main(int argc, char* argv[])
     up::app::ApplicationController controller;
 
 #ifndef Q_OS_ANDROID
+    up::app::FeedVault vault(QDir(settingsDir).filePath("UP/subscriptions.upv"));
     up::app::ModLoader mods(QDir(resolvePortableBaseDir(argc, argv)).filePath("data/mods"), file);
 #endif
     QQmlApplicationEngine engine;
 #ifndef Q_OS_ANDROID
     engine.rootContext()->setContextProperty("upMods", &mods);
+    engine.rootContext()->setContextProperty("upVault", &vault);
 #endif
     engine.rootContext()->setContextProperty(QStringLiteral("upApp"), &controller);
     engine.rootContext()->setContextProperty("configFile",QUrl::fromLocalFile(file));

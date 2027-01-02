@@ -6,6 +6,12 @@ import QtCore
 ApplicationWindow {
     id: win
     property bool mobile: false
+    readonly property var vault:typeof upVault!=="undefined"?upVault:null
+    readonly property bool vaultLocked:!!vault && vault.present && !vault.ready
+    readonly property bool legacyFeeds:!!vault && !vault.present && (!!prefs.savedFeeds || !!prefs.subscriptionUrl)
+    property bool saveFailed:false
+    property bool logoError:false
+    property int attemptedPort:0
     width: mobile?390:1000
     height: mobile?790:698
     minimumWidth: mobile?280:600
@@ -29,6 +35,7 @@ ApplicationWindow {
         property string savedFeeds:""
         property string subscriptionName:""
         property bool conceal:false
+        property bool brandedLauncher:true
     }
     Settings {
         id:options
@@ -61,7 +68,7 @@ ApplicationWindow {
         property bool onLaunch:false
         property int hours:0
         property bool showLatency:true
-        property int ipPolicy:1
+        property int ipPolicy:0
         property bool autoProbe:false
         property int timeout:4
     }
@@ -110,13 +117,12 @@ ApplicationWindow {
     property int latency:-1
     property string server:""
     property string scheme:""
-    readonly property bool tcpProbe:!scheme.startsWith("HY2 /")
-    property string activeUrl:prefs.subscriptionUrl
+    property string activeUrl:""
     property string pending:""
     property bool remember:false
-    property string name:prefs.subscriptionName
+    property string name:""
     property bool localHidden:false
-    property bool feedHidden:prefs.conceal
+    property bool feedHidden:false
     readonly property bool hideDetails:localHidden || groups.some(g=>g.hidden)
     property bool exporting:false
     property string exportResult:""
@@ -137,6 +143,8 @@ ApplicationWindow {
     readonly property string kernelInfo:upKernel
     readonly property string architecture:upArch
     readonly property string notice:{
+        if(saveFailed)return t("vaultWrite")
+        if(api.state==="portBusy")return attemptedPort===options.port?t("portBusy").replace("%1",String(attemptedPort)):""
         if(!["idle","online"].includes(api.state))return t(api.state)
         if(api.connected && mode!=="proxy")return t("tunScope")
         if(opts.appNotify && ["appAvailable","appManual","appReady","appError"].includes(api.appUpdateState))return updateMessage
@@ -152,6 +160,16 @@ ApplicationWindow {
     property bool revealIp:false
     onActiveChanged:if(!active)revealIp=false
     Timer {interval:30000;running:win.revealIp;onTriggered:win.revealIp=false}
+    Timer {
+        id:addressExpiry
+        interval:300000
+        onTriggered:win.eraseAddresses()
+    }
+    function eraseAddresses(){
+        revealIp=false
+        baseline=""
+        events=events.filter(e=>e.group!=="address")
+    }
     function clearLog(){
         events=[]
         baseline=""
@@ -180,6 +198,7 @@ ApplicationWindow {
         const old=group[key]
         if(old===value)return
         group[key]=value
+        if((key==="ipPolicy" && value===0) || (key==="manualNetwork" && value))eraseAddresses()
         group.sync()
         const labels={appDays:"appUpdates",appInstall:"appUpdates",appNotify:"appUpdates",days:"updates",install:"updates",notify:"updates",ip:"preferredIp"}
         const label=labels[key]||key
@@ -196,6 +215,7 @@ ApplicationWindow {
         note("settings",label,(extra?t(extra)+"    ":"")+display(old)+"  →  "+display(value))
     }
     function note(group,key,detail){
+        if(group==="address" && detail)addressExpiry.restart()
         events=[{time:Qt.formatDateTime(new Date(),"dd.MM hh:mm:ss"),group:group,key:key,detail:detail||""}].concat(events.slice(0,249))
     }
     function sample(){
@@ -229,7 +249,7 @@ ApplicationWindow {
         if(locked || updating)return
         forget()
         prefs.theme="auto";prefs.language="auto";prefs.sync()
-        const defaults={port:10808,appDays:1,appInstall:true,appNotify:true,appChecked:0,appAttempt:0,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,localAuth:false,manualNetwork:false,mux:false,ip:0,motion:true,dense:false,showProtocol:true,sortNames:false,hideHost:true,onLaunch:false,hours:0,showLatency:true,ipPolicy:1,autoProbe:false,timeout:4}
+        const defaults={port:10808,appDays:1,appInstall:true,appNotify:true,appChecked:0,appAttempt:0,days:1,install:true,notify:true,lastCheck:0,lastAttempt:0,mode:"proxy",localDns:false,udp:false,localAuth:false,manualNetwork:false,mux:false,ip:0,motion:true,dense:false,showProtocol:true,sortNames:false,hideHost:true,onLaunch:false,hours:0,showLatency:true,ipPolicy:0,autoProbe:false,timeout:4}
         for(let key in defaults)options[key]=defaults[key]
         options.sync()
         clearLog();samples=[];totals=[];rates=[];started=0;seconds=0
@@ -239,9 +259,13 @@ ApplicationWindow {
     property bool hasNodes:false
     property string previous:""
     readonly property string elapsed:String(Math.floor(seconds/3600)).padStart(2,"0")+":"+String(Math.floor(seconds/60)%60).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0")
-    function ms(v){return v===-1?"":v===-3?"…":v<0?"TCP ×":v+" ms"}
+    function ms(v){return v===-1?"":v===-3?"…":v<0?"×":v+" ms"}
     function measure(group,confirmed){
         if(!canProbe)return
+        if(group){
+            if(!api.connected)api.probeGroup(group,options.timeout)
+            return
+        }
         if(api.connected){
             if(selected<0)return
             if(!confirmed && effectivePolicy===0){servers.askProbe();return}
@@ -249,11 +273,9 @@ ApplicationWindow {
             api.probe(selected,options.timeout)
             return
         }
-        const row=group || selected<0?api.firstTcp(group||""):selected
-        if(row<0 || (row===selected && !tcpProbe)){servers.showUdp();return}
-        if(row===selected)latency=-3
-        else if(latency===-3)latency=-1
-        api.probe(row,options.timeout)
+        if(selected<0)return
+        latency=-3
+        api.probe(selected,options.timeout)
     }
     function choose(row,name,protocol,ms){
         selected=row
@@ -261,7 +283,7 @@ ApplicationWindow {
         scheme=protocol
         latency=ms
         tab=compact?0:1
-        if(tcpProbe && !options.manualNetwork && options.autoProbe && options.showLatency)measure()
+        if(!api.probingGroup && !options.manualNetwork && options.autoProbe && options.showLatency)measure()
     }
     function openSettings(section){settings.category=section;tab=2}
     function openPrivacy(){
@@ -303,29 +325,71 @@ ApplicationWindow {
         feedHidden=item?item.hidden:false
         name=item?item.name:""
     }
+    function savedList(){
+        return groups.filter(g=>g.save).map(g=>({id:g.id,url:g.url,name:g.name,hidden:g.hidden}))
+    }
+    function clearLegacy(){
+        prefs.savedFeeds=""
+        prefs.subscriptionUrl=""
+        prefs.subscriptionName=""
+        prefs.conceal=false
+        prefs.sync()
+    }
+    function openVault(password){
+        if(!vault || locked)return false
+        if(vault.ready)return true
+        if(vault.present){
+            const data=vault.unlock(password)
+            if(!data)return false
+            restoreGroups(data)
+            if(!options.manualNetwork && options.onLaunch)Qt.callLater(refreshNext)
+        }else if(!vault.create(password,JSON.stringify(savedList())))return false
+        clearLegacy()
+        saveFailed=false
+        return true
+    }
+    function lockVault(){
+        if(locked || !vault || !vault.ready || saveFailed)return
+        vault.lock()
+        forget(true)
+        clearLog()
+        exportResult=""
+    }
     function storeGroups(){
-        const keep=groups.filter(g=>g.save).map(g=>({id:g.id,url:g.url,name:g.name,hidden:g.hidden}))
+        const keep=savedList()
+        if(vault && (vault.ready || vault.present)){
+            if(!vault.ready)return
+            saveFailed=!vault.save(JSON.stringify(keep))
+            if(!saveFailed)clearLegacy()
+            return
+        }
+        if(vault && keep.length && !legacyFeeds){saveFailed=true;return}
         prefs.savedFeeds=keep.length?JSON.stringify(keep):""
         prefs.subscriptionUrl=""
         prefs.subscriptionName=""
         prefs.conceal=false
         prefs.sync()
     }
-    function restoreGroups(){
+    function restoreGroups(data){
+        if(vaultLocked)return
         let saved=[]
-        try{saved=JSON.parse(prefs.savedFeeds||"[]")}catch(e){}
+        try{saved=JSON.parse(data||prefs.savedFeeds||"[]")}catch(e){}
         if(!Array.isArray(saved))saved=[]
-        if(!saved.length && prefs.subscriptionUrl)saved=[{id:"1",url:prefs.subscriptionUrl,name:prefs.subscriptionName,hidden:prefs.conceal}]
-        let list=[]
+        if(!data && !saved.length && prefs.subscriptionUrl)saved=[{id:"1",url:prefs.subscriptionUrl,name:prefs.subscriptionName,hidden:prefs.conceal}]
+        let list=groups.slice()
         for(const entry of saved.slice(0,64)){
             if(!entry || typeof entry.url!=="string" || !api.subscriptionHost(entry.url))continue
-            const id=String(entry.id)
-            if(!/^[0-9]{1,14}$/.test(id)||list.some(g=>g.id===id || g.url===entry.url))continue
+            let id=String(entry.id)
+            if(!/^[0-9]{1,14}$/.test(id))continue
+            const same=list.find(g=>g.url===entry.url)
+            if(same){same.save=true;continue}
+            if(list.some(g=>g.id===id))id=String(++serial)
+            serial=Math.max(serial,Number(id))
             list.push({id:id,url:entry.url,name:String(entry.name||"").slice(0,80),hidden:!!entry.hidden,
                        save:true,last:options.onLaunch?0:Date.now(),waiting:options.onLaunch})
         }
         groups=list
-        if(list.length)activateGroup(list[0].id)
+        if(!activeId && list.length)activateGroup(list[0].id)
     }
     function addFeed(item){
         const list=groups.slice()
@@ -389,18 +453,18 @@ ApplicationWindow {
         if(item)fetch(item.url,item.save,item.name,item.hidden,false,"subscription",item.id)
     }
     function refreshNext(){
-        if(options.manualNetwork||locked||form.visible)return
+        if(options.manualNetwork||locked||form.visible||api.probingGroup)return
         const now=Date.now()
         const due=groups.find(g=>g.waiting && options.onLaunch || options.hours>0 && now-g.last>=options.hours*3600000)
         if(due)refresh(due.id)
     }
     function resetServer(){selected=-1;server="";scheme="";latency=-1;routeDelay=-1;servers.clear()}
-    function forget(){
+    function forget(preserve){
         if(locked)return
         api.forget()
         groups=[]
         collapsed=({})
-        storeGroups()
+        if(!preserve)storeGroups()
         activateGroup("")
         pending=""
         pendingName=""
@@ -413,6 +477,7 @@ ApplicationWindow {
     function action(){
         if(api.connected)api.disconnectCore()
         else if(api.ipBusy)return
+        else if(selected<0 && !hasNodes && vaultLocked)openSettings("subscription")
         else if(selected<0 && !hasNodes){if(activeUrl)refresh();else openLink()}
         else if(selected<0){tab=1;servers.focusSearch()}
         else if(authConflict)openSettings("inbound")
@@ -431,6 +496,7 @@ ApplicationWindow {
     function startSelected(){
         if(locked || selected<0 || !ready)return
         if(latency===-3)latency=-1
+        attemptedPort=options.port
         api.startServer(selected,options.port,mode,{localAuth:options.localAuth,udp:options.udp,localDns:options.localDns,mux:options.mux,ip:["auto","IPv4","IPv6"][options.ip]})
     }
     function schedule(){
@@ -453,6 +519,7 @@ ApplicationWindow {
         }
     }
     Component.onCompleted:{
+        if(!mobile)logoError=!api.desktopLogo(prefs.brandedLauncher)
         note("main","opened")
         api.sortNames(options.sortNames)
         restoreGroups()
@@ -508,11 +575,11 @@ ApplicationWindow {
                 win.afterSetup=false
                 Qt.callLater(win.action)
             }
-            if(s==="idle" || s==="networkError" || s==="empty")Qt.callLater(win.refreshNext)
+            if(s==="idle" || s.startsWith("feed") || s==="networkError" || s==="empty")Qt.callLater(win.refreshNext)
             if(s!=="online" && s!=="starting")win.baseline=""
             if(s!==win.lastState){
                 win.lastState=s
-                win.note(["loading","badUrl","badJson","badInput","networkError","empty","invalidVpn","amneziaFree","amneziaService","amneziaAwg","amneziaUnsupported","duplicate","tooMany"].includes(s)?"subscription":win.mode==="proxy"?"core":"tunnel",s)
+                win.note(["feedDenied","feedHtml","feedTls","feedLimited","loading","badUrl","badJson","badInput","networkError","empty","invalidVpn","amneziaFree","amneziaService","amneziaAwg","amneziaUnsupported","duplicate","tooMany"].includes(s)?"subscription":win.mode==="proxy"?"core":"tunnel",s==="portBusy"?win.t(s).replace("%1",String(options.port)):s)
                 if(s==="online"){
                     win.routeDelay=-1;win.started=Date.now();win.samples=[];win.totals=[];win.rates=[]
                     win.sample()

@@ -16,6 +16,7 @@ enum class SubscriptionFormat {
 
 class SubscriptionParser {
 public:
+    static QByteArray unpack(const QByteArray& data);
     static SubscriptionFormat detectFormat(const QByteArray& rawPayload);
     static bool parse(const QByteArray& rawPayload,
                       SubscriptionDocument* outDoc,

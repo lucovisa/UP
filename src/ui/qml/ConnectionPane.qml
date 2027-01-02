@@ -131,6 +131,13 @@ Rectangle {
             horizontalAlignment:Text.AlignHCenter
             color:view.app.sub
         }
+        UpButton {
+            app:view.app
+            visible:app.api.state==="portBusy" && app.attemptedPort===app.opts.port
+            text:app.t("changePort")
+            Layout.alignment:Qt.AlignHCenter
+            onClicked:app.openSettings("inbound")
+        }
         ServerMark {app:view.app;visible:view.height>375 && view.app.selected>=0;title:view.app.server;Layout.alignment:Qt.AlignHCenter;Layout.preferredWidth:34;Layout.preferredHeight:34}
         Word {
             Layout.fillWidth:true
@@ -147,7 +154,7 @@ Rectangle {
             Layout.alignment:Qt.AlignHCenter
             visible:true
             enabled:!app.api.busy && !app.api.ipBusy
-            text:app.api.connected?app.t("probe")+(app.routeDelay===-1?"":"   "+(app.routeDelay===-2?"×":app.ms(app.routeDelay))):app.pendingStart?app.t("checking"):app.selected<0?app.t(app.hasNodes?"choose":app.activeUrl?"refresh":"add"):app.t("probe")+(app.latency!==-1?"   "+app.ms(app.latency):"")
+            text:app.api.connected?app.t("probe")+(app.routeDelay===-1?"":"   "+(app.routeDelay===-2?"×":app.ms(app.routeDelay))):app.pendingStart?app.t("checking"):app.selected<0?app.t(app.hasNodes?"choose":app.vaultLocked?"vaultUnlock":app.activeUrl?"refresh":"add"):app.t("probe")+(app.latency!==-1?"   "+app.ms(app.latency):"")
             onClicked:app.selected>=0?app.measure():app.action()
             ToolTip.visible:hovered
             ToolTip.text:app.t(app.api.connected?"onlineProbe":"probeHint")

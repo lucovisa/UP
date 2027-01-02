@@ -36,6 +36,17 @@ def check(binary):
                     self.send_response(200)
                     self.send_header('Content-Length',str(4*1024*1024+1))
                     self.end_headers()
+                elif self.path in ('/expired','/limited'):
+                    self.send_response(403 if self.path=='/expired' else 429)
+                    self.end_headers()
+                elif self.path in ('/latency','/html'):
+                    body=b'<html>Subscription page</html>'
+                    if self.path=='/latency':
+                        body='\n'.join(f'trojan://sample@127.0.0.1:{self.server.server_port}#Host{i}' for i in range(10)).encode()
+                    self.send_response(200)
+                    self.send_header('Content-Length',str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
                 elif self.path=='/same':
                     self.send_response(302)
                     self.send_header('Location','/ok')
@@ -65,7 +76,7 @@ def check(binary):
         if result.returncode:
             print(result.stderr.decode(errors='replace')[-600:],file=sys.stderr)
             raise RuntimeError('Subscription transport check failed')
-        if observed!=[(first.server_port,path,None,None,None) for path in ('/ok','/same','/ok','/cross','/long','/other')]:
+        if observed!=[(first.server_port,path,None,None,None) for path in ('/ok','/same','/ok','/cross','/long','/expired','/limited','/html','/other','/latency')]:
             raise RuntimeError('Unexpected URL or request metadata')
         print('Local HTTPS trust, cookies, redirect and size checks passed')
 

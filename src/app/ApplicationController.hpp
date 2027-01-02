@@ -9,6 +9,7 @@
 #include <QUrl>
 #include <QPointer>
 #include <QTcpSocket>
+#include <QSet>
 #include <QSortFilterProxyModel>
 #include <QVariantMap>
 
@@ -22,6 +23,8 @@ class ServerFilter final : public QSortFilterProxyModel {
 
 class ApplicationController : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QString probingGroup READ probingGroup NOTIFY probeProgress)
+    Q_PROPERTY(int probeCount READ probeCount NOTIFY probeProgress)
     Q_PROPERTY(bool connected READ isConnected NOTIFY changed)
     Q_PROPERTY(QString state MEMBER state NOTIFY changed)
     Q_PROPERTY(QString updateState MEMBER updateState NOTIFY changed)
@@ -48,6 +51,9 @@ public:
         return {{"row",suggested},{"title",first.data(up::ui::ServerListModel::TitleRole)},
                 {"protocol",first.data(up::ui::ServerListModel::TransportHintRole)}};
     }
+    Q_INVOKABLE bool desktopLogo(bool enabled);
+    Q_INVOKABLE QString pasteProfile() const;
+    Q_INVOKABLE QString readProfiles(const QUrl& file) const;
     Q_INVOKABLE QString readQr(const QUrl& file) const;
     Q_INVOKABLE QString subscriptionHost(const QString& text) const;
     Q_INVOKABLE QString serverLink(const QVariantMap& fields) const;
@@ -71,6 +77,9 @@ public:
     Q_INVOKABLE void forget();
     Q_INVOKABLE QVariantList tunnelCounters() const;
     Q_INVOKABLE void readVersions();
+    QString probingGroup() const { return probeGroupId; }
+    int probeCount() const { return probeComplete; }
+    Q_INVOKABLE void probeGroup(const QString& group,int seconds);
     Q_INVOKABLE void probe(int row,int seconds);
 
 signals:
@@ -78,6 +87,7 @@ signals:
     void ipBusyChanged();
     void ipChecked(bool throughProxy,const QString& address);
     void versionRead(const QString& name,const QString& value);
+    void probeProgress();
     void measured(int row,int latency);
     void changed();
     void appUpdateChanged();
@@ -89,7 +99,16 @@ private:
     QString state="idle",updateState,appUpdateState,releaseTag;
     up::ui::ServerListModel model;
     ServerFilter filtered;
-    QPointer<QTcpSocket> pendingProbe;
+    QSet<QAbstractSocket*> probes;
+    QSet<int> probing;
+    QList<int> queue;
+    QString probeGroupId;
+    int probeTimeout=4000;
+    int probeTotal=0;
+    int probeComplete=0;
+    quint64 probeEpoch=0;
+    void pumpProbes();
+    void beginProbe(int row);
 #ifndef Q_OS_ANDROID
     QNetworkAccessManager network;
     QProcess proxy,updater,clientUpdater;
@@ -116,6 +135,5 @@ private:
     int onlineProbe=-1;
     QElapsedTimer onlineClock;
     int activePort=0;
-    int generation=0;
 };
 }

@@ -1,6 +1,14 @@
 #include "ApplicationController.hpp"
 #include <QBuffer>
+#ifndef Q_OS_ANDROID
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QUrlQuery>
+#include "subscriptions/ProfilePolicy.hpp"
 #include <QRegularExpression>
 #include <QFileInfo>
 #include <QImageReader>
@@ -57,11 +65,62 @@ QString ApplicationController::readQr(const QUrl& file) const{
     return QString::fromUtf8(text).trimmed();
 }
 
+QString ApplicationController::readProfiles(const QUrl &file) const{
+    if(busy() || isConnected() || checkingIp())return {};
+    constexpr int limit=4194304;
+    QFile source;
+    if(file.isLocalFile() && file.host().isEmpty()){
+        const QString path=file.toLocalFile();
+        const QFileInfo info(path);
+        if(!info.isAbsolute() || info.isSymLink() || !info.isFile() || info.size()>limit ||
+           path.contains(QChar(u'\0')))return {};
+#ifndef Q_OS_ANDROID
+        const int fd=::open(QFile::encodeName(path),O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
+        if(fd<0)return {};
+        if(!source.open(fd,QIODevice::ReadOnly,QFileDevice::AutoCloseHandle)){
+            ::close(fd);
+            return {};
+        }
+        struct stat st{};
+        if(::fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size<=0 || st.st_size>limit)return {};
+#else
+        source.setFileName(path);
+        if(!source.open(QIODevice::ReadOnly))return {};
+#endif
+    }
+#ifdef Q_OS_ANDROID
+    else if(file.scheme()=="content"){
+        source.setFileName(file.toString());
+        if(!source.open(QIODevice::ReadOnly))return {};
+    }
+#endif
+    else return {};
+    auto bytes=source.read(limit+1);
+    if(bytes.size()>limit || source.error()!=QFile::NoError || !bytes.isValidUtf8() || bytes.contains('\0'))return {};
+    if(bytes.startsWith("\xef\xbb\xbf"))bytes.remove(0,3);
+    return QString::fromUtf8(bytes).trimmed();
+}
+
+QString ApplicationController::pasteProfile() const{
+    auto *clipboard=QGuiApplication::clipboard();
+    const auto value=clipboard?clipboard->text().trimmed():QString();
+    if(value.size()>4194304 || value.contains(QChar(u'\0')))return {};
+    return value;
+}
+
 QString ApplicationController::subscriptionUrl(const QString& text) const{
     auto input=text.trimmed();
+    if(input.startsWith('<') && input.endsWith('>'))input=input.mid(1,input.size()-2).trimmed();
     if(input.size()>16384 || input.contains(QRegularExpression(R"([\x00-\x1f\x7f])")))return {};
     const auto decode=[](const QString& value){return QUrl::fromPercentEncoding(value.toUtf8());};
-    if(input.startsWith("happ://add/",Qt::CaseInsensitive) || input.startsWith("hiddify://import/",Qt::CaseInsensitive)){
+    static const QRegularExpression prefix(R"(^(?:happ://add|hiddify://import|v2rayn[g]?://install-config|clash(?:meta|verge|-verge)?://install-config|sing-box://import-remote-profile)/(?![?]))",QRegularExpression::CaseInsensitiveOption);
+    if(input.startsWith("sub://",Qt::CaseInsensitive)){
+        auto value=input.mid(6).section('#',0,0).section('?',0,0).toLatin1();
+        value=QByteArray::fromPercentEncoding(value).replace('-','+').replace('_','/');
+        const auto bytes=QByteArray::fromBase64(value,QByteArray::AbortOnBase64DecodingErrors);
+        if(!bytes.isValidUtf8())return {};
+        input=QString::fromUtf8(bytes);
+    }else if(prefix.match(input).hasMatch()){
         input=input.mid(input.indexOf('/',input.indexOf("://")+3)+1);
         if(!input.startsWith("https://",Qt::CaseInsensitive))input=decode(input);
     }else if(!input.startsWith("https://",Qt::CaseInsensitive)){
@@ -69,12 +128,13 @@ QString ApplicationController::subscriptionUrl(const QString& text) const{
         if(!wrapper.isValid() || !wrapper.userInfo().isEmpty() || wrapper.port()!=-1 ||
            (!wrapper.path().isEmpty() && wrapper.path()!="/"))return {};
         const auto key=wrapper.scheme()+"://"+wrapper.host();
-        if(!QStringList{"clash://install-config","clashmeta://install-config","sing-box://import-remote-profile",
-                        "v2rayng://install-config","hiddify://import","happ://add"}.contains(key))return {};
+        if(!QStringList{"clash://install-config","clashmeta://install-config","clashverge://install-config","sing-box://import-remote-profile",
+                        "v2rayn://install-config","v2rayng://install-config","clash-verge://install-config","hiddify://import","happ://add"}.contains(key))return {};
         const auto values=QUrlQuery(wrapper).allQueryItemValues("url",QUrl::FullyDecoded);
         if(values.size()!=1)return {};
         input=values.first();
     }
+    if(input.contains(QRegularExpression(R"([\x00-\x1f\x7f])")))return {};
     const QUrl url(input,QUrl::StrictMode);
     if(!url.isValid() || url.scheme()!="https" || url.host().isEmpty() || url.port()==0 ||
        url.authority(QUrl::FullyEncoded).contains('@') || input.contains('\\') ||
@@ -102,7 +162,7 @@ QString ApplicationController::serverLink(const QVariantMap& fields) const{
     const auto tag=val("name").isEmpty()?QString():"#"+encode(val("name"));
     if(protocol=="ss"){
         const auto cipher=val("cipher");
-        if(!QStringList{"aes-128-gcm","aes-256-gcm","chacha20-ietf-poly1305"}.contains(cipher))return {};
+        if(!subscriptions::validShadowsocks(cipher,secret))return {};
         return "ss://"+cipher+":"+encode(secret)+"@"+endpoint+tag;
     }
     if(protocol=="vmess"){

@@ -40,7 +40,6 @@ Item {
     property string targetGroup:""
     property int targetRow:-1
     property string targetName:""
-    function showUdp(){hint.open()}
     function askTun(){tun.open()}
     function askProbe(){via.open()}
     function remove(id,row,title){
@@ -76,14 +75,6 @@ Item {
                 UpButton {app:pane.app;text:app.t("close");onClicked:confirm.close()}
                 UpButton {app:pane.app;text:app.t("remove");primary:true;enabled:!app.locked && pane.targetRevision===app.revision;onClicked:{confirm.close();app.removeItem(pane.targetGroup,pane.targetRow)}}
             }
-        }
-    }
-    Sheet {
-        id:hint
-        contentItem:ColumnLayout {
-            spacing:16
-            Word {text:pane.app.t("udpProbe");Layout.fillWidth:true;wrapMode:Text.Wrap}
-            UpButton {app:pane.app;text:app.t("close");Layout.alignment:Qt.AlignRight;onClicked:hint.close()}
         }
     }
     Sheet {
@@ -138,6 +129,7 @@ Item {
         required property string group
         property var info:pane.app.details(group)
         readonly property bool remote:group!=="local"
+        readonly property bool testing:pane.app.api.probingGroup===group
         readonly property bool folded:!!pane.app.collapsed[group] && !search.text
         readonly property double used:Number(info.download||0)+Number(info.upload||0)
         readonly property bool usage:info.total!==undefined || info.download!==undefined || info.upload!==undefined
@@ -178,7 +170,7 @@ Item {
                             RowLayout {
                                 spacing:7
                                 Word {Layout.fillWidth:true;text:bar.label;font.bold:true;font.pixelSize:15}
-                                Word {visible:!bar.narrow && !!bar.info.count;text:String(bar.info.count||0);font.pixelSize:13;color:pane.app.sub}
+                                Word {visible:bar.testing || (!bar.narrow && !!bar.info.count);text:(bar.testing?pane.app.api.probeCount+"/":"")+String(bar.info.count||0);font.pixelSize:13;color:pane.app.sub}
                             }
                             Word {
                                 visible:bar.remote
@@ -193,7 +185,7 @@ Item {
                 Mini {visible:bar.remote;glyph:"refresh";text:pane.app.t("refresh");enabled:!pane.app.locked;onClicked:pane.app.refresh(bar.group)}
                 Mini {
                     visible:!!bar.info.count && !pane.app.api.connected
-                    glyph:"ping";text:pane.app.t("firstPing");enabled:pane.app.canProbe
+                    glyph:bar.testing?"close":"ping";text:pane.app.t(bar.testing?"stopPing":"groupPing");enabled:pane.app.canProbe
                     onClicked:pane.app.measure(bar.group)
                 }
                 Mini {glyph:"more";text:pane.app.t("more");onClicked:{pane.targetGroup=bar.group;pane.targetName=bar.label;groupActions.popup()}}
@@ -291,7 +283,7 @@ Item {
                     required property string modelData
                     implicitWidth:27
                     implicitHeight:36
-                    enabled:modelData==="more"||pane.app.canProbe
+                    enabled:modelData==="more"||(pane.app.canProbe && pane.app.selected>=0)
                     opacity:enabled?1:.4
                     text:pane.app.t(modelData==="ping"?"probe":"more")
                     ToolTip.text:text

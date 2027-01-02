@@ -5,6 +5,8 @@
 #include <QUrl>
 #include <QVariant>
 #include <QUrlQuery>
+#include "subscriptions/ProfilePolicy.hpp"
+#include <QRegularExpression>
 
 extern "C" int UPStart(const char*);
 extern "C" void UPStop();
@@ -80,7 +82,7 @@ inline QByteArray androidConfig(const QString& uri, int port,const QString& loca
     }
     if(protocol=="ss"){
         const auto password=url.password(QUrl::FullyDecoded);
-        if(password.isEmpty()||!QStringList{"aes-128-gcm","aes-256-gcm","chacha20-ietf-poly1305"}.contains(secret))return {};
+        if(!subscriptions::validShadowsocks(secret,password))return {};
         Object peer{{"address",host},{"port",remote},{"method",secret},{"password",password}};
         return wrap(Object{{"protocol","shadowsocks"},{"settings",Object{{"servers",QJsonArray{peer}}}}});
     }
@@ -88,15 +90,32 @@ inline QByteArray androidConfig(const QString& uri, int port,const QString& loca
     auto transport=get("type","tcp");
     Object tls{{"serverName",get("sni",host)},{"fingerprint",get("fp","chrome")}};
     if(security=="reality"){
-        if(get("pbk").isEmpty()) return {};
-        tls.insert("publicKey",get("pbk"));
+        auto key=get("pbk");
+        if(key.endsWith('='))key.chop(1);
+        if(!QRegularExpression("^[A-Za-z0-9_-]{43}$").match(key).hasMatch() ||
+           !QRegularExpression("^(?:[0-9a-fA-F]{2}){0,8}$").match(get("sid")).hasMatch() ||
+           !QStringList{"tcp","raw","grpc","xhttp"}.contains(transport))return {};
+        tls.insert("publicKey",key);
+        if(!get("spx").isEmpty())tls.insert("spiderX",get("spx"));
         tls.insert("shortId",get("sid"));
     } else if(security!="tls") return {};
+    if(security=="tls" && !get("alpn").isEmpty()){
+        QJsonArray list;
+        for(auto name:get("alpn").split(',')){
+            name=name.trimmed();
+            if(list.size()>=8 || !QRegularExpression("^[A-Za-z0-9._/-]{1,32}$").match(name).hasMatch())return {};
+            list.append(name);
+        }
+        tls.insert("alpn",list);
+    }
     Object stream{{"network",transport},{"security",security},{security+"Settings",tls}};
     if(transport=="ws" || transport=="httpupgrade"){
         stream.insert(transport+"Settings",Object{{"path",get("path","/")},{"host",get("host",get("sni",host))}});
     } else if(transport=="grpc"){
-        stream.insert("grpcSettings",Object{{"serviceName",get("serviceName",get("path"))}});
+        Object grpc{{"serviceName",get("serviceName",get("path"))}};
+        if(!get("authority").isEmpty())grpc.insert("authority",get("authority"));
+        if(get("mode")=="multi" || get("mode")=="multiMode")grpc.insert("multiMode",true);
+        stream.insert("grpcSettings",grpc);
     } else if(transport=="xhttp"){
         stream.insert("xhttpSettings",Object{{"path",get("path","/")},{"host",get("host",get("sni",host))},{"mode",get("mode","auto")}});
     } else if(transport!="tcp" && transport!="raw") return {};
@@ -105,7 +124,7 @@ inline QByteArray androidConfig(const QString& uri, int port,const QString& loca
     else {
         Object user{{"id",secret}};
         if(protocol=="vless"){
-            user.insert("encryption","none");
+            user.insert("encryption",get("encryption","none"));
             user.insert("flow",get("flow"));
         } else user.insert("security","auto");
         peer.insert("users",QJsonArray{user});

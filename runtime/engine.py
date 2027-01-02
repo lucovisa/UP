@@ -1,3 +1,4 @@
+import errno
 import os, sys, json, base64, socket, time, subprocess, hashlib, tempfile, ssl, re
 from pathlib import Path
 from contextlib import contextmanager
@@ -48,10 +49,16 @@ def strict_settings(items):
         if not field or field in seen:
             raise ValueError()
         seen.add(field)
-        if field in ('allowinsecure','insecure','skipcertverify','tlsinsecure') and str(value).lower() not in ('0','false'):
+        if field in ('allowinsecure','insecure','skipcertverify','tlsinsecure','insecureskipverify','skipverify','skipcertificateverification') and str(value).lower() not in ('0','false'):
+            raise ValueError()
+        if field in ('verify','tlsverify','verifycert','verifycertificate') and str(value).lower() not in ('1','true'):
             raise ValueError()
         if field.startswith(('pinnedpeer','pinsha','certificate','verifypeer')) or field in ('extra','pin','pincert','disablesystemroot'):
             raise ValueError()
+
+
+class ProfileError(ValueError):
+    pass
 
 
 def profile(uri, port):
@@ -80,9 +87,18 @@ def profile(uri, port):
                     outbounds=[dict(protocol='hysteria',settings=peer,streamSettings=stream)])
     if proto == 'ss':
         password=unquote(link.password or '')
+        modern={'2022-blake3-aes-128-gcm':16,'2022-blake3-aes-256-gcm':32,'2022-blake3-chacha20-poly1305':32}
+        if link.username in modern:
+            keys=password.split(':')
+            if len(keys)>8 or ('chacha20' in link.username and len(keys)>1):
+                raise ValueError()
+            for item in keys:
+                raw=base64.b64decode(item,validate=True)
+                if len(raw)!=modern[link.username] or base64.b64encode(raw).decode()!=item:
+                    raise ValueError()
         if (link.query or not link.hostname or not link.port or not password or
             any(ord(c)<32 for c in password+link.hostname) or
-            link.username not in ('aes-128-gcm','aes-256-gcm','chacha20-ietf-poly1305')):
+            link.username not in (*modern,'aes-128-gcm','aes-256-gcm','chacha20-ietf-poly1305')):
             raise ValueError()
         peer=dict(address=link.hostname,port=link.port,method=link.username,password=password)
         return dict(log=dict(loglevel='none'),
@@ -97,7 +113,10 @@ def profile(uri, port):
         strict_settings(data.items())
         host, remote, secret = data['add'], int(data['port']), data['id']
         q = dict(type=data.get('net') or 'tcp',security=data.get('tls'),sni=data.get('sni'),
-                 host=data.get('host'),path=data.get('path'),fp=data.get('fp'))
+                 host=data.get('host'),path=data.get('path'),fp=data.get('fp'),
+                 alpn=data.get('alpn'),authority=data.get('authority'),mode=data.get('mode'))
+        if isinstance(q['alpn'],list):
+            q['alpn']=','.join(q['alpn'])
     else:
         host, remote, secret = link.hostname, link.port, unquote(link.username or '')
         if link.password is not None:
@@ -105,11 +124,13 @@ def profile(uri, port):
         items=parse_qsl(link.query.replace('+','%2B'),keep_blank_values=True,max_num_fields=64,errors='strict')
         strict_settings(items)
         q = {k:v for k,v in items if v}
-        if q.get('encryption','none')!='none':
+        if q.get('encryption','none')!='none' and not (proto=='vless' and re.fullmatch(
+                r'mlkem768x25519plus\.[a-zA-Z0-9._+-]{10,4096}',q['encryption'])):
             raise ValueError()
     if not secret or not host or not remote or not 1 <= remote <= 65535:
         raise ValueError()
     network = q.get('type','tcp')
+    network = {'websocket':'ws','splithttp':'xhttp'}.get(network,network)
     security = q.get('security','tls' if proto == 'trojan' else '')
     if security not in ('tls','reality') or network not in ('tcp','raw','ws','grpc','xhttp','httpupgrade'):
         raise ValueError()
@@ -117,14 +138,30 @@ def profile(uri, port):
         raise ValueError()
     tls = dict(serverName=q.get('sni') or host, fingerprint=q.get('fp') or 'chrome')
     if security == 'reality':
-        tls.update(publicKey=q['pbk'],shortId=q.get('sid',''))
+        if network not in ('tcp','raw','grpc','xhttp'):
+            raise ProfileError(12)
+        key=q.get('pbk','').rstrip('=')
+        if not re.fullmatch(r'[A-Za-z0-9_-]{43}',key) or not re.fullmatch(r'(?:[0-9a-fA-F]{2}){0,8}',q.get('sid','')):
+            raise ProfileError(13)
+        tls.update(publicKey=key,shortId=q.get('sid',''))
+        if q.get('spx'):
+            tls['spiderX']=q['spx']
+    elif q.get('alpn'):
+        names=[value.strip() for value in q['alpn'].split(',')]
+        if len(names)>8 or any(not re.fullmatch(r'[A-Za-z0-9._/-]{1,32}',value) for value in names):
+            raise ValueError()
+        tls['alpn']=names
     stream = {'network':network,'security':security,security+'Settings':tls}
     if network in ('ws','httpupgrade'):
         stream[network+'Settings'] = dict(path=q.get('path') or '/',host=q.get('host') or tls['serverName'])
     if network == 'grpc':
         stream['grpcSettings'] = dict(serviceName=q.get('serviceName') or q.get('path') or '')
+        if q.get('authority'):
+            stream['grpcSettings']['authority']=q['authority']
+        if q.get('mode') in ('multi','multiMode'):
+            stream['grpcSettings']['multiMode']=True
     if network == 'xhttp':
-        mode=q.get('mode','auto')
+        mode=q.get('mode') or 'auto'
         if mode not in ('auto','packet-up','stream-up','stream-one'):
             raise ValueError()
         stream['xhttpSettings']=dict(path=q.get('path') or '/',host=q.get('host') or tls['serverName'],mode=mode)
@@ -135,7 +172,7 @@ def profile(uri, port):
     else:
         user = dict(id=secret)
         if proto == 'vless':
-            user.update(encryption='none',flow=q.get('flow',''))
+            user.update(encryption=q.get('encryption','none'),flow=q.get('flow',''))
         else:
             user.update(security='auto')
         peer['users'] = [user]
@@ -231,12 +268,37 @@ def export_profile(request):
 def serve(request):
     config = transport.configure(profile(request['uri'],request['port']), request)
     with core_lock(False):
-        check_executable(CORE)
+        try:
+            check_executable(CORE)
+        except ValueError:
+            return 8
         if request.get('mode') in ('sing','tun2proxy'):
             name='sing-box' if request['mode']=='sing' else 'tun2proxy-bin'
             check_executable(CORE.with_name(name))
-        verified=checked_config(CORE,config)
+        try:
+            verified=checked_config(CORE,config)
+        except subprocess.CalledProcessError:
+            return 9
         return transport.run(request,CORE,verified,config_file)
+
+def start(request):
+    try:
+        return serve(request)
+    except ProfileError as error:
+        return error.args[0]
+    except BlockingIOError:
+        return 10
+    except (PermissionError,FileNotFoundError):
+        return 8
+    except OSError as error:
+        return 7 if error.errno==errno.EADDRINUSE else 8
+    except subprocess.TimeoutExpired:
+        return 11
+    except (ValueError,TypeError,KeyError,UnicodeError):
+        return 3
+    except Exception:
+        return 4
+
 
 API = 'https://api.github.com/repos/XTLS/Xray-core/releases/latest'
 ASSET = 'Xray-linux-64.zip'
@@ -350,7 +412,7 @@ if __name__=='__main__':
             message=sys.stdin.buffer.readline(131073)
             if len(message)>131072:
                 sys.exit(3)
-            sys.exit(serve(json.loads(message)))
+            sys.exit(start(json.loads(message)))
         if sys.argv[1] in ('sing','tun2proxy'):
             import helpers
             with file_lock('update.lock'),core_lock(True):

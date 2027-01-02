@@ -328,7 +328,7 @@ jobs:
           print("Bundled runtime libraries:", len(copied))
           PY
 
-          ls UP/data/lib/libQt6Core.so* >/dev/null
+          ls UP/data/lib/libQt6Core.so* UP/data/lib/libcrypto.so* >/dev/null
           ls UP/data/lib/libxcb-cursor.so* >/dev/null
 
           cat > UP/data/UP <<'EOF'
@@ -488,8 +488,11 @@ jobs:
           test -d "${APP_DIR}/cache"
           test -f "${APP_DIR}/UP.desktop"
           test "$(find "${APP_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tr '\n' ' ')" = "cache data "
-          cmp cmake/up.desktop.in "${APP_DIR}/UP.desktop"
-          test -z "$(find "${APP_DIR}" -type f \( -iname '*.png' -o -iname '*.svg' -o -iname '*.ico' \) -print -quit)"
+          icon=$(grep '^Icon=' "${APP_DIR}/UP.desktop" | cut -d= -f2-)
+          test "$(dirname "$icon")" = "$(realpath "$APP_DIR/data")"
+          test "$(basename "$icon")" = ".up-$(sha256sum "$icon" | cut -d' ' -f1).png"
+          cmp <(grep -v '^Icon=' cmake/up.desktop.in) <(grep -v '^Icon=' "${APP_DIR}/UP.desktop")
+          test -z "$(find "${APP_DIR}" -type f ! -samefile "$icon" \( -iname '*.png' -o -iname '*.svg' -o -iname '*.ico' \) -print -quit)"
           desktop-file-validate "${APP_DIR}/UP.desktop"
           grep -q '^theme=auto' "${APP_DIR}/data/config/UP/UP.conf"
           grep -q '^language=auto' "${APP_DIR}/data/config/UP/UP.conf"

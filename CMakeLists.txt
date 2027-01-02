@@ -95,7 +95,8 @@ if(ANDROID)
     set_property(TARGET UP APPEND PROPERTY QT_ANDROID_EXTRA_LIBS "${CMAKE_CURRENT_BINARY_DIR}/libxray.so")
     target_link_libraries(UP PRIVATE log android xray)
 else()
-    list(APPEND UP_UI_SOURCES src/app/ModLoader.cpp src/app/ModLoader.hpp)
+    find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+    list(APPEND UP_UI_SOURCES src/app/ModLoader.cpp src/app/ModLoader.hpp src/app/FeedVault.cpp src/app/FeedVault.hpp)
     qt_add_executable(UP src/main.cpp ${UP_UI_SOURCES})
 endif()
 
@@ -117,6 +118,7 @@ qt_add_qml_module(UP
         src/ui/qml/NavIcon.qml
         src/ui/qml/SideBar.qml
         src/ui/qml/SubscriptionForm.qml
+        src/ui/qml/VaultFields.qml
         src/ui/qml/ActivityPage.qml
         src/ui/qml/ServerMark.qml
         src/ui/qml/OptionRow.qml
@@ -187,6 +189,7 @@ target_link_libraries(UP PRIVATE
 if(ANDROID)
     include(AndroidDeploy)
 else()
+    target_link_libraries(UP PRIVATE OpenSSL::Crypto)
     include(LinuxPackaging)
 endif()
 

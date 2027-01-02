@@ -134,6 +134,17 @@ ScrollView {
             Layout.fillWidth:true
             spacing:0
             Item {implicitHeight:12}
+            RowOption {
+                visible:!app.mobile
+                label:app.t("brandedLauncher")
+                kind:"switch"
+                checked:app.prefs.brandedLauncher
+                onFlipped:function(on){
+                    app.logoError=!app.api.desktopLogo(on)
+                    if(!app.logoError){app.prefs.brandedLauncher=on;app.prefs.sync()}
+                }
+            }
+            Note {visible:page.app.logoError;text:page.app.t("logoError")}
             Toggle {key:"motion"}
             Toggle {key:"dense"}
             Toggle {key:"showProtocol"}
@@ -215,7 +226,7 @@ ScrollView {
             Note {visible:page.category==="faq";text:page.app.t("scope")}
             Note {visible:page.category==="faq";text:page.app.t("privacy")}
             Section {visible:page.category==="faq"||page.category==="schemes";text:page.app.t("schemes")}
-            Note {visible:page.category==="faq"||page.category==="schemes";text:"VLESS   ·   Trojan   ·   VMess   ·   Shadowsocks   ·   Hysteria 2\nTCP   ·   WS   ·   gRPC   ·   XHTTP   ·   QUIC\nTLS   ·   Reality   ·   AEAD\nHTTPS   ·   Base64   ·   JSON   ·   QR\nvpn://   (Xray, Shadowsocks)"+(page.app.mobile?"":"   ·   Clash YAML")}
+            Note {visible:page.category==="faq"||page.category==="schemes";text:"VLESS   ·   Trojan   ·   VMess   ·   Shadowsocks / 2022   ·   Hysteria 2\nTCP   ·   WS   ·   gRPC   ·   XHTTP   ·   QUIC\nTLS   ·   Reality   ·   AEAD\nHTTPS   ·   Base64   ·   JSON / JSONL   ·   SIP008   ·   QR\nvpn://   (Xray, Shadowsocks)"+(page.app.mobile?"":"   ·   Clash YAML")}
             Note {visible:page.category==="faq";text:["hint","storageNote","refreshNote","tunNote","dnsHint","probeHint","auditNote","counterHint"].map(k=>page.app.t(k)).join("\n\n")}
         }
         ColumnLayout {
@@ -224,6 +235,31 @@ ScrollView {
             Layout.fillWidth:true
             Section {text:page.app.name||(!page.app.opts.hideHost && (page.app.activeUrl.split("/")[2]||"").split(/[?#]/)[0])||page.app.t("subscription")}
             RowOption {label:app.t(app.activeUrl?"edit":"add");enabled:!app.locked;onInvoked:app.openLink(!!app.activeUrl)}
+            Section {visible:!!page.app.vault;text:page.app.t("vaultTitle")}
+            Note {visible:page.app.legacyFeeds;text:page.app.t("vaultLegacy");Layout.bottomMargin:10}
+            VaultFields {
+                id:protection
+                app:page.app
+                visible:!!app.vault && !app.vault.ready
+                enabled:!app.locked
+                onAccepted:submit()
+            }
+            RowOption {
+                visible:!!app.vault && !app.vault.ready
+                label:app.t(app.vaultLocked?"vaultUnlock":"vaultCreate")
+                enabled:!app.locked
+                Layout.topMargin:10
+                onInvoked:protection.submit()
+            }
+            RowOption {
+                visible:!!app.vault && app.vault.ready
+                enabled:!app.locked && !app.saveFailed
+                label:app.t("vaultLock")
+                onInvoked:lockConfirm.open()
+            }
+            Note {visible:page.app.saveFailed;text:page.app.t("vaultWrite")}
+            RowOption {visible:app.saveFailed;label:app.t("save");onInvoked:app.storeGroups()}
+            Section {text:page.app.t("autoRefresh")}
             Toggle {key:"onLaunch";enabled:!app.opts.manualNetwork && app.groups.some(g=>g.save)}
             RowOption {label:app.t("hours");kind:"number";key:"hours";high:8760}
             RowOption {label:app.t("clear");warning:true;enabled:(app.hasNodes||!!app.activeUrl)&&!app.locked;onInvoked:app.forget()}
@@ -261,11 +297,11 @@ ScrollView {
             visible:page.category==="diagnostics"
             spacing:0
             Layout.fillWidth:true
-            Section {text:"TCP"}
+            Section {text:"TCP / QUIC"}
             Toggle {key:"showLatency"}
             Toggle {key:"autoProbe";enabled:!app.opts.manualNetwork&&app.opts.showLatency&&!app.locked}
             RowOption {label:app.t("timeout");kind:"number";key:"timeout";low:1;high:15}
-            RowOption {label:app.t("probe")+"    "+app.ms(app.latency);enabled:app.tcpProbe&&app.selected>=0&&!app.locked;onInvoked:app.measure()}
+            RowOption {label:app.t("probe")+"    "+app.ms(app.latency);enabled:app.selected>=0&&!app.locked;onInvoked:app.measure()}
         }
         ColumnLayout {
             visible:page.category==="appUpdates"
@@ -305,6 +341,24 @@ ScrollView {
             Toggle {key:"notify"}
             RowOption {label:app.t(app.api.updateState==="available"?"apply":"check");enabled:!app.updating&&!app.locked;onInvoked:app.api.checkCore(app.api.updateState==="available")}
             Note {visible:!!page.app.api.updateState;text:page.app.t(page.app.api.updateState)}
+        }
+    }
+    Popup {
+        id:lockConfirm
+        modal:true
+        focus:true
+        anchors.centerIn:Overlay.overlay
+        padding:18
+        width:Math.min(450,page.app.width-24)
+        background:Rectangle {radius:6;color:page.app.rowBg}
+        contentItem:ColumnLayout {
+            spacing:16
+            Word {text:page.app.t("vaultLockNote");Layout.fillWidth:true;wrapMode:Text.Wrap}
+            RowLayout {
+                Layout.alignment:Qt.AlignRight
+                UpButton {app:page.app;text:app.t("close");onClicked:lockConfirm.close()}
+                UpButton {app:page.app;text:app.t("vaultLock");primary:true;onClicked:{app.lockVault();lockConfirm.close()}}
+            }
         }
     }
     Popup {
